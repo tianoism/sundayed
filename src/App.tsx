@@ -3,6 +3,7 @@ import { Link, Navigate, Outlet, Route, Routes, useLocation, useNavigate, usePar
 import { acceptInvite, createChurch, signIn, signOut, signUp } from './lib/api'
 import { errorMessage, useAuth } from './lib/AuthContext'
 import StructurePage from './components/StructurePage'
+import TeamPage from './components/TeamPage'
 import { supabase } from './supabase'
 
 function App() {
@@ -28,7 +29,7 @@ function App() {
         <Route path="schedule" element={<ComingSoon title="Schedule" />} />
         <Route path="volunteers" element={<ComingSoon title="Volunteers" />} />
         <Route path="structure" element={<StructurePage />} />
-        <Route path="team" element={<ComingSoon title="Team" />} />
+        <Route path="team" element={<TeamPage />} />
       </Route>
       <Route path="*" element={<Navigate to={user ? '/' : '/login'} replace />} />
     </Routes>

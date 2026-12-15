@@ -1,0 +1,264 @@
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
+import { Link } from 'react-router-dom'
+import {
+  createTeamInvite,
+  loadTeamData,
+  removeTeamMember,
+  revokeTeamInvite,
+  saveMemberMinistries,
+} from '../lib/api'
+import { errorMessage, useAuth } from '../lib/AuthContext'
+import type { MinistryNode, TeamData, TeamInvite, TeamMember } from '../lib/types'
+
+const emptyTeam: TeamData = { members: [], assignments: [], invites: [], nodes: [] }
+
+export default function TeamPage() {
+  const { church, role, user } = useAuth()
+  const isAdmin = role === 'admin'
+  const [data, setData] = useState<TeamData>(emptyTeam)
+  const [loading, setLoading] = useState(true)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [email, setEmail] = useState('')
+  const [selectedInviteNodes, setSelectedInviteNodes] = useState<Set<string>>(new Set())
+  const [inviteError, setInviteError] = useState('')
+  const [createdInvite, setCreatedInvite] = useState<TeamInvite | null>(null)
+  const [copied, setCopied] = useState('')
+  const [showPastInvites, setShowPastInvites] = useState(false)
+  const [editingMemberId, setEditingMemberId] = useState<string | null>(null)
+  const [selectedMemberNodes, setSelectedMemberNodes] = useState<Set<string>>(new Set())
+  const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null)
+
+  const refresh = useCallback(async () => {
+    if (!church) return
+    setLoading(true)
+    setError('')
+    try {
+      setData(await loadTeamData(church.id, isAdmin))
+    } catch (loadError) {
+      setError(errorMessage(loadError))
+    } finally {
+      setLoading(false)
+    }
+  }, [church, isAdmin])
+
+  useEffect(() => { void refresh() }, [refresh])
+
+  const nodeById = useMemo(() => new Map(data.nodes.map((node) => [node.id, node])), [data.nodes])
+  const assignmentsByMember = useMemo(() => {
+    const map = new Map<string, string[]>()
+    for (const assignment of data.assignments) {
+      const values = map.get(assignment.membership_id) ?? []
+      values.push(assignment.node_id)
+      map.set(assignment.membership_id, values)
+    }
+    return map
+  }, [data.assignments])
+
+  async function withAction(action: () => Promise<void>) {
+    setBusy(true)
+    setError('')
+    try {
+      await action()
+      await refresh()
+      return true
+    } catch (actionError) {
+      setError(errorMessage(actionError))
+      return false
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleInvite(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setInviteError('')
+    if (!selectedInviteNodes.size) {
+      setInviteError('Select at least one ministry for this leader.')
+      return
+    }
+    if (!church) return
+    const normalizedEmail = email.trim().toLowerCase()
+    if (!normalizedEmail) {
+      setInviteError('Enter an email address for the invite.')
+      return
+    }
+    const succeeded = await withAction(async () => {
+      const invite = await createTeamInvite(church.id, normalizedEmail, [...selectedInviteNodes])
+      setCreatedInvite(invite)
+      setEmail('')
+      setSelectedInviteNodes(new Set())
+    })
+    if (!succeeded) return
+  }
+
+  async function handleSaveMemberMinistries(member: TeamMember) {
+    if (!church) return false
+    const succeeded = await withAction(() => saveMemberMinistries(church.id, member, [...selectedMemberNodes]))
+    if (succeeded) setEditingMemberId(null)
+    return succeeded
+  }
+
+  async function handleRemoveMember(member: TeamMember) {
+    if (!church || !user) return false
+    const succeeded = await withAction(() => removeTeamMember(church.id, member, user.id))
+    if (succeeded) setConfirmRemoveId(null)
+    return succeeded
+  }
+
+  async function handleRevokeInvite(invite: TeamInvite) {
+    if (!church) return
+    await withAction(() => revokeTeamInvite(church.id, invite))
+  }
+
+  function startEditingMember(member: TeamMember) {
+    setEditingMemberId(member.id)
+    setSelectedMemberNodes(new Set(assignmentsByMember.get(member.id) ?? []))
+    setConfirmRemoveId(null)
+  }
+
+  async function copyInviteLink(invite: TeamInvite) {
+    try {
+      await navigator.clipboard.writeText(inviteLink(invite.token))
+      setCopied(invite.id)
+      window.setTimeout(() => setCopied((current) => current === invite.id ? '' : current), 1800)
+    } catch {
+      setError('Could not copy the invite link. Select the link and copy it manually.')
+    }
+  }
+
+  const pendingInvites = data.invites.filter((invite) => invite.status === 'pending')
+  const pastInvites = data.invites.filter((invite) => invite.status !== 'pending')
+
+  if (loading && data.members.length === 0) return <section className="team-loading"><span className="loading-mark">✳</span><p>Loading your team…</p></section>
+
+  return (
+    <section className="team-page">
+      <div className="team-heading">
+        <div><p className="eyebrow"><span className="eyebrow-dot" /> YOUR COMMUNITY</p><h1>Team</h1><p>People serving together at your church.</p></div>
+        <button className="secondary-button refresh-team" type="button" onClick={() => void refresh()} disabled={loading || busy}><span aria-hidden="true">↻</span> {loading ? 'Refreshing…' : 'Refresh'}</button>
+      </div>
+      {!isAdmin && <div className="readonly-note"><span aria-hidden="true">◉</span> You can view your church team. Only admins can invite or manage members.</div>}
+      {error && <div className="message error team-error" role="alert">{error}</div>}
+
+      <section className="team-card members-card">
+        <div className="team-card-heading"><div><p className="eyebrow">YOUR CHURCH</p><h2>Members</h2></div><span className="count-label">{data.members.length}</span></div>
+        {data.members.length === 0 ? <p className="team-empty">No members are listed yet.</p> : <div className="member-list">
+          {data.members.map((member) => {
+            const isSelf = member.user_id === user?.id
+            const assigned = (assignmentsByMember.get(member.id) ?? []).map((id) => nodeById.get(id)).filter((node): node is MinistryNode => Boolean(node))
+            return <article key={member.id} className="member-row">
+              <div className="member-identity"><div className="member-avatar" aria-hidden="true">{member.email.slice(0, 1).toUpperCase()}</div><div className="member-main"><div className="member-email">{member.email}{isSelf && <span className="you-label">YOU</span>}</div><div className={`member-role role-badge role-${member.role}`}>{member.role === 'admin' ? 'Admin' : 'Leader'}</div></div></div>
+              {member.role === 'leader' && <div className="member-ministries"><span className="member-section-label">MINISTRIES</span>{assigned.length ? <ul>{assigned.map((node) => <li key={node.id}>{nodePath(node, nodeById).join(' / ')}</li>)}</ul> : <span className="no-ministries">No ministries assigned</span>}</div>}
+              {isAdmin && !isSelf && <div className="member-actions">{member.role === 'leader' && <button className="small-action" type="button" onClick={() => editingMemberId === member.id ? setEditingMemberId(null) : startEditingMember(member)} disabled={busy}>{editingMemberId === member.id ? 'Close' : 'Edit ministries'}</button>}<button className="small-action remove-action" type="button" onClick={() => { setConfirmRemoveId(confirmRemoveId === member.id ? null : member.id); setEditingMemberId(null) }} disabled={busy}>Remove</button></div>}
+              {editingMemberId === member.id && isAdmin && member.role === 'leader' && <div className="member-edit-panel"><div><h3>Edit ministries for {member.email}</h3><p>Select the parts of the structure this leader may edit.</p></div><TreeChecklist nodes={data.nodes} selected={selectedMemberNodes} setSelected={setSelectedMemberNodes} disabled={busy} /><div className="edit-panel-actions"><button className="primary-button" type="button" onClick={() => void handleSaveMemberMinistries(member)} disabled={busy}>{busy ? 'Saving…' : 'Save ministries'}</button><button className="cancel-button" type="button" onClick={() => setEditingMemberId(null)} disabled={busy}>Cancel</button></div></div>}
+              {confirmRemoveId === member.id && isAdmin && !isSelf && <div className="member-confirm"><p>Remove <strong>{member.email}</strong> from this church? Their ministry assignments will also be removed.</p><button className="danger-button" type="button" onClick={() => void handleRemoveMember(member)} disabled={busy}>{busy ? 'Removing…' : 'Remove member'}</button><button className="cancel-button" type="button" onClick={() => setConfirmRemoveId(null)} disabled={busy}>Cancel</button></div>}
+            </article>
+          })}
+        </div>}
+      </section>
+
+      {isAdmin && <div className="team-admin-grid">
+        <section className="team-card invite-card">
+          <div className="team-card-heading"><div><p className="eyebrow">GROW YOUR TEAM</p><h2>Invite a leader</h2></div><span className="leader-role-fixed">LEADER</span></div>
+          {data.nodes.length === 0 && <p className="no-structure-note">Create ministries before inviting a leader. <Link to="/structure">Go to Structure <span aria-hidden="true">→</span></Link></p>}
+          <form className="team-invite-form" onSubmit={handleInvite}>
+            <fieldset disabled={busy || data.nodes.length === 0}>
+              <label htmlFor="invite-email">Email address</label>
+              <input id="invite-email" type="email" autoComplete="email" placeholder="leader@example.com" value={email} onChange={(event) => setEmail(event.target.value)} required />
+              <div className="checklist-heading"><span>Ministries</span><span>Select at least one</span></div>
+              <TreeChecklist nodes={data.nodes} selected={selectedInviteNodes} setSelected={setSelectedInviteNodes} disabled={busy} />
+              {inviteError && <p className="message error invite-error" role="alert">{inviteError}</p>}
+              <button className="primary-button invite-submit" type="submit">{busy ? 'Creating invite…' : 'Create invite'}<span aria-hidden="true">→</span></button>
+            </fieldset>
+          </form>
+          <p className="no-email-note">No email is sent by Sundayed. You’ll share the invite link yourself.</p>
+          {createdInvite && <div className="created-invite" role="status">
+            <p className="created-title">Invite created for <strong>{createdInvite.email}</strong></p>
+            <a className="invite-url" href={inviteLink(createdInvite.token)}>{inviteLink(createdInvite.token)}</a>
+            <button className="secondary-button copy-created" type="button" onClick={() => void copyInviteLink(createdInvite)}>{copied === createdInvite.id ? 'Copied!' : 'Copy invite link'}</button>
+            <p>Send this link to the person. They must sign up or log in using exactly this email address: <strong>{createdInvite.email}</strong>.</p>
+          </div>}
+        </section>
+
+        <section className="team-card invites-card">
+          <div className="team-card-heading"><div><p className="eyebrow">INVITE LINKS</p><h2>Pending invites</h2></div><span className="count-label">{pendingInvites.length}</span></div>
+          {pendingInvites.length === 0 ? <p className="team-empty">No pending invites.</p> : <div className="invite-list">{pendingInvites.map((invite) => <InviteRow key={invite.id} invite={invite} nodeById={nodeById} copied={copied === invite.id} busy={busy} onCopy={() => void copyInviteLink(invite)} onRevoke={() => void handleRevokeInvite(invite)} />)}</div>}
+          <button className="past-toggle" type="button" onClick={() => setShowPastInvites((show) => !show)} aria-expanded={showPastInvites}>{showPastInvites ? '▾ Hide past invites' : `▸ Show past invites (${pastInvites.length})`}</button>
+          {showPastInvites && <div className="past-invite-list">{pastInvites.length === 0 ? <p className="team-empty">No past invites.</p> : pastInvites.map((invite) => <div className="past-invite-row" key={invite.id}><div><strong>{invite.email}</strong><span>{inviteMinistryNames(invite, nodeById)}</span></div><span className={`invite-status status-${invite.status}`}>{invite.status}</span><time>{formatDate(invite.created_at)}</time></div>)}</div>}
+        </section>
+      </div>}
+    </section>
+  )
+}
+
+function TreeChecklist({ nodes, selected, setSelected, disabled }: { nodes: MinistryNode[]; selected: Set<string>; setSelected: (selected: Set<string>) => void; disabled: boolean }) {
+  const children = useMemo(() => {
+    const map = new Map<string | null, MinistryNode[]>()
+    for (const node of nodes) {
+      const list = map.get(node.parent_id) ?? []
+      list.push(node)
+      map.set(node.parent_id, list)
+    }
+    for (const list of map.values()) list.sort((a, b) => a.sort_order - b.sort_order || a.name.localeCompare(b.name))
+    return map
+  }, [nodes])
+
+  const toggle = (id: string) => {
+    const next = new Set(selected)
+    if (next.has(id)) next.delete(id)
+    else next.add(id)
+    setSelected(next)
+  }
+
+  return <div className="ministry-checklist" role="group" aria-label="Choose ministries">
+    {(children.get(null) ?? []).map((node) => <ChecklistNode key={node.id} node={node} depth={0} children={children} selected={selected} disabled={disabled} onToggle={toggle} />)}
+  </div>
+}
+
+function ChecklistNode({ node, depth, children, selected, disabled, onToggle }: { node: MinistryNode; depth: number; children: Map<string | null, MinistryNode[]>; selected: Set<string>; disabled: boolean; onToggle: (id: string) => void }) {
+  const descendants = children.get(node.id) ?? []
+  return <div>
+    <label className="checklist-node" style={{ paddingLeft: 11 + depth * 19 }}>
+      <input type="checkbox" checked={selected.has(node.id)} onChange={() => onToggle(node.id)} disabled={disabled} />
+      <span className="checkmark" aria-hidden="true" />
+      <span>{node.name}</span>
+      {node.parent_id === null && <small>MINISTRY</small>}
+    </label>
+    {descendants.map((child) => <ChecklistNode key={child.id} node={child} depth={depth + 1} children={children} selected={selected} disabled={disabled} onToggle={onToggle} />)}
+  </div>
+}
+
+function InviteRow({ invite, nodeById, copied, busy, onCopy, onRevoke }: { invite: TeamInvite; nodeById: Map<string, MinistryNode>; copied: boolean; busy: boolean; onCopy: () => void; onRevoke: () => void }) {
+  const paths = invite.ministry_node_ids.map((id) => nodeById.get(id)).filter((node): node is MinistryNode => Boolean(node)).map((node) => nodePath(node, nodeById).join(' / '))
+  return <article className="invite-row">
+    <div className="invite-row-main"><div className="invite-row-email">{invite.email}<span className="invite-status status-pending">Pending</span></div><div className="invite-row-ministries">{paths.length ? paths.join(' · ') : 'No ministry found'}</div><time>{formatDate(invite.created_at)}</time></div>
+    <div className="invite-row-actions"><button className="small-action" type="button" onClick={onCopy}>{copied ? 'Copied!' : 'Copy link'}</button><button className="small-action remove-action" type="button" onClick={onRevoke} disabled={busy}>Revoke</button></div>
+  </article>
+}
+
+function inviteLink(token: string) {
+  return `${window.location.origin}${window.location.pathname}#/join/${token}`
+}
+
+function nodePath(node: MinistryNode, nodeById: Map<string, MinistryNode>): string[] {
+  const path: string[] = [node.name]
+  let parentId = node.parent_id
+  while (parentId) {
+    const parent = nodeById.get(parentId)
+    if (!parent) break
+    path.unshift(parent.name)
+    parentId = parent.parent_id
+  }
+  return path
+}
+
+function inviteMinistryNames(invite: TeamInvite, nodeById: Map<string, MinistryNode>) {
+  const names = invite.ministry_node_ids.map((id) => nodeById.get(id)).filter((node): node is MinistryNode => Boolean(node)).map((node) => nodePath(node, nodeById).join(' / '))
+  return names.length ? names.join(' · ') : 'No ministry found'
+}
+
+function formatDate(value: string) {
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? value : new Intl.DateTimeFormat(undefined, { year: 'numeric', month: 'short', day: 'numeric' }).format(date)
+}

@@ -1,6 +1,6 @@
 import type { AuthChangeEvent, Session, User } from '@supabase/supabase-js'
 import { supabase } from '../supabase'
-import type { AppMembership, ChurchTag, MembershipWithChurch, MinistryNode, NewMinistryNode, StructureData } from './types'
+import type { AppMembership, ChurchTag, MembershipMinistry, MembershipWithChurch, MinistryNode, NewMinistryNode, StructureData, TeamData, TeamInvite, TeamMember } from './types'
 
 function client() {
   if (!supabase) throw new Error('Supabase is not configured. Add the required environment values and restart the app.')
@@ -37,7 +37,7 @@ export async function signOut() {
 export async function loadMembership(userId: string): Promise<AppMembership | null> {
   const { data, error } = await client()
     .from('memberships')
-    .select('user_id, church_id, role, email, churches(id, name)')
+    .select('id, user_id, church_id, role, email, churches(id, name)')
     .eq('user_id', userId)
     .maybeSingle()
 
@@ -48,6 +48,7 @@ export async function loadMembership(userId: string): Promise<AppMembership | nu
   if (!row.churches) throw new Error('Your membership was found, but its church could not be loaded.')
   return {
     membership: {
+      id: row.id,
       user_id: row.user_id,
       church_id: row.church_id,
       role: row.role,
@@ -91,7 +92,7 @@ export async function loadStructure(churchId: string): Promise<StructureData> {
   }
 }
 
-async function logStructureActivity(churchId: string, action: string, entity: 'tag' | 'ministry_node', entityId: string, details: Record<string, unknown>) {
+async function logStructureActivity(churchId: string, action: string, entity: string, entityId: string, details: Record<string, unknown>) {
   const { error } = await client().from('activity_log').insert({
     church_id: churchId,
     action,
@@ -280,4 +281,106 @@ export async function createExampleStructure(churchId: string) {
   for (const name of ['Photographer', 'Videographer', 'Presenter']) {
     await ensureExampleNode(churchId, media.id, name, tags.get(name)!.id)
   }
+}
+
+export async function loadTeamData(churchId: string, isAdmin: boolean): Promise<TeamData> {
+  const requests = [
+    client().from('memberships').select('id, church_id, user_id, role, email').eq('church_id', churchId).order('email'),
+    client().from('membership_ministries').select('membership_id, node_id, church_id').eq('church_id', churchId),
+    client().from('ministry_nodes').select(structureSelect).eq('church_id', churchId).order('sort_order').order('name'),
+  ] as const
+  const [memberResult, assignmentResult, nodeResult] = await Promise.all(requests)
+  if (memberResult.error) throw memberResult.error
+  if (assignmentResult.error) throw assignmentResult.error
+  if (nodeResult.error) throw nodeResult.error
+
+  let invites: TeamInvite[] = []
+  if (isAdmin) {
+    const { data, error } = await client().from('invites')
+      .select('id, church_id, email, role, ministry_node_ids, token, status, created_at')
+      .eq('church_id', churchId)
+      .order('created_at', { ascending: false })
+    if (error) throw error
+    invites = (data ?? []) as TeamInvite[]
+  }
+  return {
+    members: (memberResult.data ?? []) as TeamMember[],
+    assignments: (assignmentResult.data ?? []) as MembershipMinistry[],
+    invites,
+    nodes: (nodeResult.data ?? []) as MinistryNode[],
+  }
+}
+
+export async function createTeamInvite(churchId: string, email: string, ministryNodeIds: string[]): Promise<TeamInvite> {
+  if (!ministryNodeIds.length) throw new Error('Select at least one ministry for this leader.')
+  const normalizedEmail = email.trim().toLowerCase()
+  const { data, error } = await client().from('invites').insert({
+    church_id: churchId,
+    email: normalizedEmail,
+    role: 'leader',
+    ministry_node_ids: ministryNodeIds,
+  }).select('id, church_id, email, role, ministry_node_ids, token, status, created_at').single()
+  if (error) throw error
+  const invite = data as TeamInvite
+  await logStructureActivity(churchId, 'create', 'invite', invite.id, {
+    email: invite.email,
+    role: invite.role,
+    ministry_node_ids: invite.ministry_node_ids,
+  })
+  return invite
+}
+
+export async function revokeTeamInvite(churchId: string, invite: TeamInvite) {
+  const { error } = await client().from('invites').update({ status: 'revoked' }).eq('church_id', churchId).eq('id', invite.id)
+  if (error) throw error
+  await logStructureActivity(churchId, 'revoke', 'invite', invite.id, { email: invite.email })
+}
+
+export async function saveMemberMinistries(churchId: string, member: TeamMember, selectedNodeIds: string[]) {
+  const { data, error } = await client().from('membership_ministries')
+    .select('membership_id, node_id, church_id')
+    .eq('church_id', churchId)
+    .eq('membership_id', member.id)
+  if (error) throw error
+  const current = (data ?? []) as MembershipMinistry[]
+  const currentIds = new Set(current.map((assignment) => assignment.node_id))
+  const selectedIds = new Set(selectedNodeIds)
+  const toAdd = [...selectedIds].filter((id) => !currentIds.has(id))
+  const toRemove = current.filter((assignment) => !selectedIds.has(assignment.node_id))
+
+  if (toAdd.length) {
+    const rows = toAdd.map((nodeId) => ({ membership_id: member.id, node_id: nodeId, church_id: churchId }))
+    const { error: insertError } = await client().from('membership_ministries').insert(rows)
+    if (insertError) throw insertError
+    for (const nodeId of toAdd) {
+      await logStructureActivity(churchId, 'assign', 'membership', member.id, { email: member.email, node_id: nodeId })
+    }
+  }
+
+  for (const assignment of toRemove) {
+    const { error: deleteError } = await client().from('membership_ministries').delete()
+      .eq('church_id', churchId).eq('membership_id', member.id).eq('node_id', assignment.node_id)
+    if (deleteError) throw deleteError
+    await logStructureActivity(churchId, 'unassign', 'membership', member.id, { email: member.email, node_id: assignment.node_id })
+  }
+}
+
+export async function removeTeamMember(churchId: string, member: TeamMember, actingUserId: string) {
+  if (member.user_id === actingUserId) throw new Error('You cannot remove your own membership.')
+  const { data, error } = await client().from('membership_ministries')
+    .select('membership_id, node_id, church_id')
+    .eq('church_id', churchId)
+    .eq('membership_id', member.id)
+  if (error) throw error
+
+  for (const assignment of (data ?? []) as MembershipMinistry[]) {
+    const { error: deleteAssignmentError } = await client().from('membership_ministries').delete()
+      .eq('church_id', churchId).eq('membership_id', member.id).eq('node_id', assignment.node_id)
+    if (deleteAssignmentError) throw deleteAssignmentError
+    await logStructureActivity(churchId, 'unassign', 'membership', member.id, { email: member.email, node_id: assignment.node_id })
+  }
+
+  const { error: deleteMemberError } = await client().from('memberships').delete().eq('church_id', churchId).eq('id', member.id)
+  if (deleteMemberError) throw deleteMemberError
+  await logStructureActivity(churchId, 'remove', 'membership', member.id, { email: member.email, role: member.role })
 }

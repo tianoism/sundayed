@@ -296,3 +296,124 @@ button:disabled { cursor: not-allowed; opacity: .56; }
   .add-child-form, .add-slots-form { grid-template-columns: 1fr; }
   .add-child-form label, .add-slots-form label { margin-bottom: -4px; }
 }
+
+.team-page { width: min(1280px, 100%); margin: 0 auto; }
+.team-heading { display: flex; align-items: end; justify-content: space-between; gap: 18px; margin: 0 0 24px; }
+.team-heading .eyebrow { margin-bottom: 12px; }
+.team-heading h1 { margin: 0; color: #294837; font-family: 'Playfair Display', Georgia, serif; font-size: clamp(38px, 4vw, 48px); font-weight: 500; letter-spacing: -1px; }
+.team-heading > div > p:last-child { margin: 9px 0 0; color: var(--muted); font-size: 13px; }
+.refresh-team { width: auto; min-height: 38px; gap: 7px; padding: 0 12px; color: #48614d; font-size: 11px; }
+.refresh-team span { font-size: 16px; }
+.team-error { margin: 0 0 16px; }
+.team-card { min-width: 0; padding: 21px 22px; border: 1px solid #e5e9e2; border-radius: 8px; background: #fff; box-shadow: 0 12px 34px #344c3708; }
+.team-card-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.team-card-heading .eyebrow { margin: 0 0 7px; font-size: 9px; }
+.team-card-heading h2 { margin: 0; color: #31463a; font-family: 'Playfair Display', Georgia, serif; font-size: 22px; font-weight: 500; }
+.members-card { margin-bottom: 17px; }
+.member-list { margin-top: 18px; }
+.member-row { display: grid; grid-template-columns: minmax(190px, .8fr) minmax(220px, 1fr) auto; align-items: center; gap: 13px 18px; padding: 15px 0; border-top: 1px solid #eef0ec; }
+.member-identity { display: flex; align-items: center; gap: 11px; min-width: 0; }
+.member-avatar { display: grid; place-items: center; width: 36px; height: 36px; flex: 0 0 auto; border-radius: 50%; background: #e9efe5; color: #55745b; font-family: 'Playfair Display', Georgia, serif; font-size: 15px; }
+.member-main { min-width: 0; }
+.member-email { display: flex; align-items: center; gap: 7px; color: #405345; font-size: 12px; font-weight: 600; overflow-wrap: anywhere; }
+.you-label { padding: 3px 5px; border-radius: 3px; background: #f2f4f0; color: #869087; font-size: 7px; letter-spacing: .5px; }
+.member-role { display: inline-flex; margin-top: 6px; }
+.member-ministries { min-width: 0; }
+.member-section-label { display: block; margin-bottom: 5px; color: #9aa49b; font-size: 8px; font-weight: 700; letter-spacing: .8px; }
+.member-ministries ul { display: flex; flex-wrap: wrap; gap: 5px; margin: 0; padding: 0; list-style: none; }
+.member-ministries li { max-width: 100%; padding: 5px 7px; border: 1px solid #e5ebe3; border-radius: 4px; background: #f8faf7; color: #637366; font-size: 9px; line-height: 1.4; overflow-wrap: anywhere; }
+.no-ministries { color: #9aa39b; font-size: 10px; }
+.member-actions { display: flex; justify-content: end; gap: 6px; }
+.small-action { min-height: 30px; padding: 0 9px; border: 1px solid #e1e6df; border-radius: 4px; background: #fff; color: #536757; cursor: pointer; font-size: 9px; font-weight: 600; white-space: nowrap; }
+.small-action:hover:not(:disabled) { background: #f6f8f5; }
+.small-action:disabled { cursor: not-allowed; opacity: .5; }
+.remove-action { border-color: #eddbd8; color: #8b514b; }
+.member-edit-panel, .member-confirm { grid-column: 1 / -1; padding: 15px; border: 1px solid #e5eae3; border-radius: 5px; background: #fafbf9; }
+.member-edit-panel h3 { margin: 0; color: #3e5043; font-family: 'Playfair Display', Georgia, serif; font-size: 17px; font-weight: 500; }
+.member-edit-panel > div:first-child p { margin: 5px 0 13px; color: #879188; font-size: 10px; }
+.edit-panel-actions { display: flex; gap: 7px; margin-top: 13px; }
+.edit-panel-actions .primary-button { width: auto; min-height: 34px; margin: 0; padding: 0 12px; font-size: 10px; }
+.member-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; border-color: #efd4cf; background: #fff8f6; }
+.member-confirm p { flex: 1 1 300px; margin: 0; color: #79514c; font-size: 11px; line-height: 1.5; }
+.team-admin-grid { display: grid; grid-template-columns: minmax(0, .95fr) minmax(0, 1.05fr); align-items: start; gap: 17px; }
+.invite-card, .invites-card { padding: 20px; }
+.leader-role-fixed { padding: 5px 8px; border: 1px solid #dce7dc; border-radius: 20px; background: #f3f8f2; color: #42654d; font-size: 8px; font-weight: 700; letter-spacing: .5px; }
+.team-invite-form { margin-top: 17px; }
+.team-invite-form fieldset { display: grid; gap: 8px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.team-invite-form fieldset:disabled { opacity: .55; }
+.team-invite-form > fieldset > label { color: #465649; font-size: 10px; font-weight: 700; }
+.team-invite-form input[type="email"] { width: 100%; height: 38px; padding: 0 11px; border: 1px solid #e1e6df; border-radius: 4px; outline: none; color: var(--ink); font-size: 11px; }
+.team-invite-form input[type="email"]:focus { border-color: #70917a; box-shadow: 0 0 0 2px #70917a20; }
+.checklist-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-top: 6px; color: #465649; font-size: 10px; font-weight: 700; }
+.checklist-heading span:last-child { color: #9aa39b; font-size: 8px; font-weight: 400; }
+.ministry-checklist { max-height: 255px; overflow: auto; border: 1px solid #e7ebe5; border-radius: 5px; background: #fff; }
+.checklist-node { position: relative; display: flex; align-items: center; gap: 9px; min-height: 33px; padding-right: 9px; border-bottom: 1px solid #f0f2ee; color: #59685d; cursor: pointer; font-size: 10px; }
+.checklist-node:hover { background: #fafbf9; }
+.checklist-node > input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.checkmark { position: relative; display: grid; place-items: center; width: 14px; height: 14px; flex: 0 0 14px; border: 1px solid #ccd7cc; border-radius: 3px; background: white; }
+.checklist-node input:checked + .checkmark { border-color: #416a4d; background: #416a4d; }
+.checklist-node input:checked + .checkmark::after { width: 6px; height: 3px; border-bottom: 1.5px solid white; border-left: 1.5px solid white; content: ''; transform: rotate(-45deg) translate(1px, -1px); }
+.checklist-node input:focus-visible + .checkmark { outline: 2px solid #70917a; outline-offset: 2px; }
+.checklist-node > span:nth-of-type(2) { min-width: 0; overflow-wrap: anywhere; }
+.checklist-node small { margin-left: auto; color: #a1a99e; font-size: 7px; font-weight: 700; letter-spacing: .4px; }
+.invite-error { margin: 0; }
+.invite-submit { min-height: 40px; margin: 3px 0 0; font-size: 10px; }
+.no-structure-note { margin: 17px 0 0; padding: 12px; border: 1px solid #e8e1cf; border-radius: 5px; background: #fbf8f1; color: #81724f; font-size: 10px; line-height: 1.55; }
+.no-structure-note a { display: inline-block; margin-left: 4px; color: #506b51; font-weight: 700; text-decoration: none; }
+.no-structure-note a:hover { text-decoration: underline; }
+.no-email-note { margin: 11px 0 0; color: #98a198; font-size: 9px; line-height: 1.5; }
+.created-invite { margin-top: 15px; padding: 13px; border: 1px solid #ccdfcf; border-radius: 5px; background: #f4faf4; }
+.created-title { margin: 0 0 8px; color: #3d6448; font-size: 10px; }
+.invite-url { display: block; margin-bottom: 9px; color: #385d43; font-size: 10px; overflow-wrap: anywhere; }
+.copy-created { width: auto; min-height: 32px; justify-content: center; margin-bottom: 8px; padding: 0 10px; font-size: 9px; }
+.created-invite > p:last-child { margin: 4px 0 0; color: #69816d; font-size: 9px; line-height: 1.55; }
+.team-empty { margin: 18px 0 4px; color: #919b93; font-size: 11px; }
+.invite-list { margin-top: 14px; }
+.invite-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 13px 0; border-top: 1px solid #eef0ec; }
+.invite-row-main { min-width: 0; flex: 1; }
+.invite-row-email { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; color: #415347; font-size: 10px; font-weight: 600; overflow-wrap: anywhere; }
+.invite-status { padding: 3px 6px; border-radius: 20px; font-size: 7px; font-weight: 700; text-transform: uppercase; letter-spacing: .3px; }
+.status-pending { background: #f8f3e8; color: #8a754d; }
+.status-accepted { background: #edf6ed; color: #507752; }
+.status-revoked { background: #f3f3f1; color: #858b85; }
+.invite-row-ministries { margin-top: 5px; color: #78857a; font-size: 9px; line-height: 1.5; overflow-wrap: anywhere; }
+.invite-row time { display: block; margin-top: 5px; color: #a1aaa2; font-size: 8px; }
+.invite-row-actions { display: flex; flex: 0 0 auto; gap: 5px; }
+.past-toggle { margin-top: 10px; padding: 8px 0 0; border: 0; border-top: 1px solid #eef0ec; background: transparent; color: #718174; cursor: pointer; font-size: 9px; font-weight: 600; }
+.past-invite-list { margin-top: 8px; }
+.past-invite-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 8px; padding: 10px 0; border-top: 1px solid #f0f2ee; }
+.past-invite-row > div { display: grid; gap: 4px; min-width: 0; }
+.past-invite-row strong { color: #59685d; font-size: 9px; overflow-wrap: anywhere; }
+.past-invite-row > div > span { color: #8b968c; font-size: 8px; line-height: 1.5; overflow-wrap: anywhere; }
+.past-invite-row time { color: #9da69e; font-size: 8px; white-space: nowrap; }
+.team-loading { display: grid; place-content: center; justify-items: center; min-height: 280px; color: #7d8b7f; font-size: 12px; }
+.team-loading p { margin: 10px 0; }
+
+@media (max-width: 920px) {
+  .team-admin-grid { grid-template-columns: 1fr; }
+  .member-row { grid-template-columns: minmax(170px, .8fr) minmax(190px, 1fr) auto; gap: 10px; }
+}
+
+@media (max-width: 760px) {
+  .team-heading { align-items: start; }
+  .team-heading h1 { font-size: 39px; }
+  .team-heading > div > p:last-child { max-width: 340px; font-size: 12px; line-height: 1.5; }
+  .team-card { padding: 17px 15px; }
+  .member-row { grid-template-columns: minmax(0, 1fr) auto; gap: 10px 7px; }
+  .member-identity { grid-column: 1; }
+  .member-actions { grid-column: 2; grid-row: 1; }
+  .member-ministries { grid-column: 1 / -1; padding-left: 47px; }
+  .member-edit-panel, .member-confirm { grid-column: 1 / -1; }
+  .invite-row { align-items: start; }
+  .invite-row-actions { flex-direction: column; }
+}
+
+@media (max-width: 450px) {
+  .team-heading { gap: 8px; }
+  .refresh-team { min-height: 34px; padding: 0 8px; font-size: 9px; }
+  .member-actions { flex-direction: column; }
+  .small-action { min-height: 27px; padding: 0 7px; }
+  .past-invite-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .past-invite-row time { grid-column: 1 / -1; }
+  .created-invite { overflow: hidden; }
+}

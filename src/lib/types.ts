@@ -8,6 +8,7 @@ export type Church = {
 }
 
 export type Membership = {
+  id: string
   user_id: string
   church_id: string
   role: MembershipRole
@@ -49,6 +50,32 @@ export type NewMinistryNode = {
   name: string
   tag_id: string | null
   sort_order: number
+}
+
+export type MembershipMinistry = {
+  membership_id: string
+  node_id: string
+  church_id: string
+}
+
+export type TeamMember = Membership
+
+export type TeamInvite = {
+  id: string
+  church_id: string
+  email: string
+  role: MembershipRole
+  ministry_node_ids: string[]
+  token: string
+  status: 'pending' | 'accepted' | 'revoked'
+  created_at: string
+}
+
+export type TeamData = {
+  members: TeamMember[]
+  assignments: MembershipMinistry[]
+  invites: TeamInvite[]
+  nodes: MinistryNode[]
 }
 
 export type AuthContextValue = {
