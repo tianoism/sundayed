@@ -19,3 +19,7 @@ The app includes sign-in, account creation, and a signed-in home screen. When em
 5. Push to `main`. The workflow builds the site and deploys it to GitHub Pages.
 
 The expected site path is `https://<owner>.github.io/sundayed/`.
+
+## Installable web app
+
+Sundayed includes a web app manifest and install icons. It intentionally has no service worker and caches nothing offline, so members always load the latest schedule and church data instead of seeing a stale copy.

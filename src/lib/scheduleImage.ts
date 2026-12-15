@@ -38,8 +38,8 @@ const colors = {
 
 export async function waitForScheduleFonts() {
   if (!('fonts' in document)) return
-  await document.fonts.load('600 14px "DM Sans"')
-  await document.fonts.load('500 30px "Playfair Display"')
+  await document.fonts.load('600 14px "DM Sans Variable"')
+  await document.fonts.load('500 30px "Playfair Display Variable"')
   await document.fonts.ready
 }
 
@@ -59,7 +59,7 @@ export function drawScheduleImage(canvas: HTMLCanvasElement, model: ScheduleImag
   const tableTop = top + titleAreaHeight
   let height = tableTop + headerHeight + 22
 
-  measure.font = '600 12px "DM Sans", sans-serif'
+  measure.font = '600 12px "DM Sans Variable", sans-serif'
   const wrappedCells = new Map<string, string[]>()
   const rowHeights = new Map<string, number>()
   for (const ministry of model.ministries) {
@@ -91,15 +91,15 @@ export function drawScheduleImage(canvas: HTMLCanvasElement, model: ScheduleImag
   context.strokeRect(0.5, 0.5, width - 1, height - 1)
 
   context.fillStyle = colors.forest
-  context.font = '600 12px "DM Sans", sans-serif'
+  context.font = '600 12px "DM Sans Variable", sans-serif'
   context.fillText(model.churchName, padX, top + 12)
   context.fillStyle = colors.ink
-  context.font = '500 30px "Playfair Display", Georgia, serif'
+  context.font = '500 30px "Playfair Display Variable", Georgia, serif'
   context.fillText('Volunteer Schedule', padX, top + 49)
   context.fillStyle = colors.muted
-  context.font = '600 14px "DM Sans", sans-serif'
+  context.font = '600 14px "DM Sans Variable", sans-serif'
   context.fillText(model.monthTitle, padX, top + 74)
-  context.font = '400 11px "DM Sans", sans-serif'
+  context.font = '400 11px "DM Sans Variable", sans-serif'
   const subtitle = model.partLabel ? `${model.viewTitle} · ${model.partLabel}` : model.viewTitle
   context.fillText(subtitle, padX, top + 96)
 
@@ -109,20 +109,20 @@ export function drawScheduleImage(canvas: HTMLCanvasElement, model: ScheduleImag
   context.strokeStyle = colors.line
   context.strokeRect(padX + 0.5, headerY + 0.5, width - padX * 2 - 1, headerHeight - 1)
   drawCellText(context, 'MINISTRY / SLOT', padX + 11, headerY + 19, firstColumnWidth - 20, {
-    font: '700 10px "DM Sans", sans-serif', color: colors.forest, lineHeight: 13, maxLines: 2,
+    font: '700 10px "DM Sans Variable", sans-serif', color: colors.forest, lineHeight: 13, maxLines: 2,
   })
   model.events.forEach((event, index) => {
     const x = padX + firstColumnWidth + index * eventColumnWidth
     if (index > 0) drawLine(context, x, headerY, x, headerY + headerHeight)
     const dateText = formatEventDate(event.date)
     drawCellText(context, dateText, x + 10, headerY + 17, eventColumnWidth - 18, {
-      font: '700 11px "DM Sans", sans-serif', color: colors.forest, lineHeight: 14, maxLines: 2,
+      font: '700 11px "DM Sans Variable", sans-serif', color: colors.forest, lineHeight: 14, maxLines: 2,
     })
     drawCellText(context, event.time ? formatEventTime(event.time) : 'All day', x + 10, headerY + 43, eventColumnWidth - 18, {
-      font: '600 10px "DM Sans", sans-serif', color: colors.muted, lineHeight: 13, maxLines: 1,
+      font: '600 10px "DM Sans Variable", sans-serif', color: colors.muted, lineHeight: 13, maxLines: 1,
     })
     drawCellText(context, event.title, x + 10, headerY + 62, eventColumnWidth - 18, {
-      font: '600 11px "DM Sans", sans-serif', color: colors.ink, lineHeight: 14, maxLines: 2,
+      font: '600 11px "DM Sans Variable", sans-serif', color: colors.ink, lineHeight: 14, maxLines: 2,
     })
   })
 
@@ -133,7 +133,7 @@ export function drawScheduleImage(canvas: HTMLCanvasElement, model: ScheduleImag
     context.fillRect(padX, y, width - padX * 2, 31)
     drawLine(context, padX, y, width - padX, y)
     context.fillStyle = colors.forest
-    context.font = '700 11px "DM Sans", sans-serif'
+    context.font = '700 11px "DM Sans Variable", sans-serif'
     context.fillText(ministry.name, padX + 11, y + 20)
     y += 31
 
@@ -143,7 +143,7 @@ export function drawScheduleImage(canvas: HTMLCanvasElement, model: ScheduleImag
       context.fillRect(padX, y, width - padX * 2, rowHeight)
       drawLine(context, padX, y + rowHeight, width - padX, y + rowHeight)
       drawCellText(context, row.label, padX + 21, y + rowHeight / 2, firstColumnWidth - 31, {
-        font: '500 11px "DM Sans", sans-serif', color: colors.ink, lineHeight: 14, maxLines: 2, verticalAlign: 'middle',
+        font: '500 11px "DM Sans Variable", sans-serif', color: colors.ink, lineHeight: 14, maxLines: 2, verticalAlign: 'middle',
       })
       model.events.forEach((event, eventIndex) => {
         const x = padX + firstColumnWidth + eventIndex * eventColumnWidth
@@ -151,7 +151,7 @@ export function drawScheduleImage(canvas: HTMLCanvasElement, model: ScheduleImag
         const key = `${row.key}|${event.id}`
         const lines = wrappedCells.get(key) ?? ['—']
         drawCellLines(context, lines, x + 10, y + rowHeight / 2, eventColumnWidth - 18, {
-          font: '600 11px "DM Sans", sans-serif', color: event.cells[row.key] ? colors.ink : '#8b978d', lineHeight: 15, verticalAlign: 'middle',
+          font: '600 11px "DM Sans Variable", sans-serif', color: event.cells[row.key] ? colors.ink : '#8b978d', lineHeight: 15, verticalAlign: 'middle',
         })
       })
       y += rowHeight
@@ -162,7 +162,7 @@ export function drawScheduleImage(canvas: HTMLCanvasElement, model: ScheduleImag
   const footerY = y + 19
   drawLine(context, padX, footerY - 8, width - padX, footerY - 8)
   context.fillStyle = colors.muted
-  context.font = '400 9px "DM Sans", sans-serif'
+  context.font = '400 9px "DM Sans Variable", sans-serif'
   context.fillText(`Generated on ${formatGeneratedDate()}`, padX + 1, footerY + 8)
   const openText = `${model.openSlots} open ${model.openSlots === 1 ? 'slot' : 'slots'}`
   context.textAlign = 'right'

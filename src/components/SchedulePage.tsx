@@ -12,6 +12,7 @@ import {
   updateScheduleEvent,
 } from '../lib/api'
 import { errorMessage, useAuth } from '../lib/AuthContext'
+import { useDialogAccessibility } from '../lib/useDialogAccessibility'
 import type { EventSlot, ScheduleEvent, ScheduleEventInput } from '../lib/types'
 
 type CalendarDate = { year: number; month: number; day: number }
@@ -151,7 +152,7 @@ export default function SchedulePage() {
 
       <section className="calendar-card">
         <div className="calendar-toolbar">
-          <div className="calendar-title"><h2>{monthTitle}</h2>{loading && <span className="calendar-loading-label">Loading…</span>}</div>
+          <div className="calendar-title"><h2>{monthTitle}</h2>{loading && <span className="calendar-loading-label"><span className="loading-spinner" aria-hidden="true" /><span className="visually-hidden">Updating schedule</span></span>}</div>
           <div className="calendar-navigation"><button type="button" aria-label="Previous month" onClick={() => shiftMonth(-1)}>‹</button><button className="today-button" type="button" onClick={goToday}>Today</button><button type="button" aria-label="Next month" onClick={() => shiftMonth(1)}>›</button></div>
         </div>
         {events.length === 0 && !loading && <p className="month-empty-note">No events in this month view yet.</p>}
@@ -212,6 +213,7 @@ function DuplicateEventsDialog({ churchId, initialMonth, onClose }: { churchId: 
   const [summary, setSummary] = useState({ created: 0, skipped: 0, copied: 0, assignmentsSkipped: 0 })
   const [hasRun, setHasRun] = useState(false)
   const [targetCalendarMonth, setTargetCalendarMonth] = useState('')
+  const dialogRef = useDialogAccessibility<HTMLElement>(onClose)
 
   const sourceRange = mode === 'week' ? calendarWeekRange(sourceWeek) : calendarMonthRange(sourceMonth)
   const targetRange = mode === 'week' ? calendarWeekRange(targetWeek) : calendarMonthRange(targetMonth)
@@ -282,13 +284,13 @@ function DuplicateEventsDialog({ churchId, initialMonth, onClose }: { churchId: 
   }
 
   return <div className="schedule-modal-backdrop" role="presentation" onMouseDown={(click) => { if (click.target === click.currentTarget && !running) onClose() }}>
-    <section className="event-editor duplicate-editor" role="dialog" aria-modal="true" aria-labelledby="duplicate-heading">
+    <section ref={dialogRef} tabIndex={-1} className="event-editor duplicate-editor" role="dialog" aria-modal="true" aria-labelledby="duplicate-heading">
       <div className="event-editor-heading"><div><p className="eyebrow">SCHEDULE</p><h2 id="duplicate-heading">Duplicate events</h2></div><button className="close-editor" type="button" aria-label="Close" onClick={onClose} disabled={running}>×</button></div>
       <div className="duplicate-mode-switch"><button className={mode === 'week' ? 'active' : ''} type="button" onClick={() => setMode('week')}>A week</button><button className={mode === 'month' ? 'active' : ''} type="button" onClick={() => setMode('month')}>A month</button></div>
       {mode === 'week' ? <div className="duplicate-date-fields"><label>Pick a date in the source week<input type="date" value={sourceWeek} onChange={(event) => setSourceWeek(event.target.value)} /></label><label>Pick a date in the target week<input type="date" value={targetWeek} onChange={(event) => setTargetWeek(event.target.value)} /></label></div> : <div className="duplicate-date-fields"><label>Source month<input type="month" value={sourceMonth} onChange={(event) => setSourceMonth(event.target.value)} /></label><label>Target month<input type="month" value={targetMonth} onChange={(event) => setTargetMonth(event.target.value)} /></label></div>}
       <p className="duplicate-week-note">Week mode uses Sunday through Saturday. Month mode matches each event’s weekday and its occurrence in the month.</p>
       {error && <p className="message error" role="alert">{error}</p>}
-      {loading ? <p className="structure-check-loading">Loading source and destination events…</p> : preview.length === 0 ? <p className="selected-day-empty">No events fall in the selected source {mode}.</p> : <div className="duplicate-preview-wrap"><table className="duplicate-preview-table"><thead><tr><th>Include</th><th>Source date</th><th>Event</th><th>New date</th><th>Status</th></tr></thead><tbody>{preview.map((row) => {
+      {loading ? <p className="structure-check-loading"><span className="loading-spinner" aria-hidden="true" /> Loading source and destination events…</p> : preview.length === 0 ? <p className="selected-day-empty">No events fall in the selected source {mode}.</p> : <div className="duplicate-preview-wrap"><table className="duplicate-preview-table"><thead><tr><th>Include</th><th>Source date</th><th>Event</th><th>New date</th><th>Status</th></tr></thead><tbody>{preview.map((row) => {
         const unavailable = row.newDate === null || row.alreadyExists
         const checked = selected[row.event.id] ?? !unavailable
         return <tr key={row.event.id}><td><input aria-label={`Include ${row.event.title}`} type="checkbox" checked={checked} disabled={unavailable || running} onChange={(event) => setSelected((current) => ({ ...current, [row.event.id]: event.target.checked }))} /></td><td>{formatDateLabel(row.event.event_date, { month: 'short', day: 'numeric', year: 'numeric' })}</td><td>{row.event.title}{row.event.start_time ? ` · ${formatTime(row.event.start_time)}` : ''}</td><td>{row.newDate ? formatDateLabel(row.newDate, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }) : '—'}</td><td>{row.newDate === null ? <span className="duplicate-no-match">No matching date</span> : row.alreadyExists ? <span className="duplicate-exists">Already exists</span> : 'Ready'}</td></tr>
@@ -318,6 +320,7 @@ function EventForm({ mode, churchId, initialDate, event, isAdmin, onClose, onSav
   const [failedDates, setFailedDates] = useState<DateFailure[]>([])
   const [createdDates, setCreatedDates] = useState<string[]>([])
   const [existingDates, setExistingDates] = useState<string[]>([])
+  const dialogRef = useDialogAccessibility<HTMLElement>(onClose)
 
   useEffect(() => {
     if (mode !== 'create' || !churchId) return
@@ -408,7 +411,7 @@ function EventForm({ mode, churchId, initialDate, event, isAdmin, onClose, onSav
   const inputsDisabled = busy || oneSaved || editingFrozen || !isAdmin
 
   return <div className="schedule-modal-backdrop" role="presentation">
-    <aside className="event-editor" role="dialog" aria-modal="true" aria-labelledby="event-editor-heading">
+    <aside ref={dialogRef} tabIndex={-1} className="event-editor" role="dialog" aria-modal="true" aria-labelledby="event-editor-heading">
       <div className="event-editor-heading"><div><p className="eyebrow">SCHEDULE</p><h2 id="event-editor-heading">{mode === 'edit' ? 'Edit event' : 'Create event'}</h2></div><button className="close-editor" type="button" aria-label="Close" onClick={onClose} disabled={busy}>×</button></div>
       {mode === 'create' && structureLoading && <p className="structure-check-loading">Checking your church structure…</p>}
       {mode === 'create' && !structureLoading && !hasSlots && <div className="no-event-slots"><p>This church has no slots in its structure yet. Add tagged slots before creating an event.</p><Link to="/structure">Go to Structure <span aria-hidden="true">→</span></Link></div>}
@@ -446,6 +449,7 @@ function EventDetailsPanel({ event, slots, filledCount, isAdmin, churchId, busy,
   const [seriesCount, setSeriesCount] = useState<number | null>(null)
   const [seriesCountLoading, setSeriesCountLoading] = useState(false)
   const [seriesError, setSeriesError] = useState('')
+  const dialogRef = useDialogAccessibility<HTMLElement>(onClose)
   const groups = useMemo(() => {
     const map = new Map<string, EventSlot[]>()
     for (const slot of [...slots].sort((a, b) => a.sort_order - b.sort_order)) {
@@ -472,7 +476,7 @@ function EventDetailsPanel({ event, slots, filledCount, isAdmin, churchId, busy,
   }
 
   return <div className="schedule-modal-backdrop" role="presentation" onMouseDown={(click) => { if (click.target === click.currentTarget && !busy) onClose() }}>
-    <aside className="event-detail-panel" role="dialog" aria-modal="true" aria-labelledby="event-detail-title">
+    <aside ref={dialogRef} tabIndex={-1} className="event-detail-panel" role="dialog" aria-modal="true" aria-labelledby="event-detail-title">
       <div className="event-editor-heading"><div><p className="eyebrow">EVENT DETAILS</p><h2 id="event-detail-title">{event.title}</h2></div><button className="close-editor" type="button" aria-label="Close" onClick={onClose} disabled={busy}>×</button></div>
       <div className="event-type-chip">{event.event_type}</div>
       <dl className="event-detail-grid"><div><dt>Date</dt><dd>{formatDateLabel(event.event_date, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}</dd></div><div><dt>Time</dt><dd>{event.start_time ? formatTime(event.start_time) : 'No start time'}</dd></div><div><dt>Overlap</dt><dd>{event.allow_overlap ? 'Overlap allowed' : 'No overlap'}</dd></div><div><dt>Slots</dt><dd>{slots.length} total · {filledCount} filled</dd></div></dl>
@@ -489,7 +493,8 @@ function EventDetailsPanel({ event, slots, filledCount, isAdmin, churchId, busy,
 }
 
 function DayEventsPanel({ date, events, filledCounts, slots, onClose, onSelect }: { date: string; events: ScheduleEvent[]; filledCounts: Record<string, number>; slots: EventSlot[]; onClose: () => void; onSelect: (event: ScheduleEvent) => void }) {
-  return <div className="schedule-modal-backdrop" role="presentation" onMouseDown={(click) => { if (click.target === click.currentTarget) onClose() }}><aside className="event-detail-panel day-events-panel" role="dialog" aria-modal="true" aria-labelledby="day-events-title">
+  const dialogRef = useDialogAccessibility<HTMLElement>(onClose)
+  return <div className="schedule-modal-backdrop" role="presentation" onMouseDown={(click) => { if (click.target === click.currentTarget) onClose() }}><aside ref={dialogRef} tabIndex={-1} className="event-detail-panel day-events-panel" role="dialog" aria-modal="true" aria-labelledby="day-events-title">
     <div className="event-editor-heading"><div><p className="eyebrow">DAY EVENTS</p><h2 id="day-events-title">{formatDateLabel(date, { weekday: 'long', month: 'long', day: 'numeric' })}</h2></div><button className="close-editor" type="button" aria-label="Close" onClick={onClose}>×</button></div>
     <div className="day-modal-list">{events.map((event) => <button className="selected-event-card" key={event.id} type="button" onClick={() => onSelect(event)}><span className="selected-event-time">{event.start_time ? formatTime(event.start_time) : 'All day'}</span><span className="selected-event-main"><strong>{event.title}</strong><small>{event.event_type}</small></span><span className="selected-event-count">{filledCounts[event.id] ?? 0}/{slots.filter((slot) => slot.event_id === event.id).length} filled</span><span className="selected-event-arrow">›</span></button>)}</div>
   </aside></div>

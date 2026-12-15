@@ -10,13 +10,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [authLoading, setAuthLoading] = useState(true)
   const [membershipLoading, setMembershipLoading] = useState(false)
   const [membershipError, setMembershipError] = useState('')
+  const [passwordRecovery, setPasswordRecovery] = useState(false)
 
   useEffect(() => {
     let active = true
     let subscription: ReturnType<typeof onAuthStateChange> | undefined
 
     try {
-      subscription = onAuthStateChange((_event, session) => {
+      subscription = onAuthStateChange((event, session) => {
+        if (event === 'PASSWORD_RECOVERY') setPasswordRecovery(true)
         setMembershipLoading(Boolean(session?.user))
         setUser(userFromSession(session))
       })
@@ -84,8 +86,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     authLoading,
     membershipLoading,
     membershipError,
+    passwordRecovery,
+    clearPasswordRecovery: () => setPasswordRecovery(false),
     refreshMembership,
-  }), [user, membershipData, authLoading, membershipLoading, membershipError, refreshMembership])
+  }), [user, membershipData, authLoading, membershipLoading, membershipError, passwordRecovery, refreshMembership])
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }

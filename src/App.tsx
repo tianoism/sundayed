@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, Navigate, Outlet, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom'
-import { acceptInvite, createChurch, signIn, signOut, signUp } from './lib/api'
+import { acceptInvite, createChurch, requestPasswordReset, signIn, signOut, signUp, updatePassword } from './lib/api'
 import { errorMessage, useAuth } from './lib/AuthContext'
+import LoadingIndicator from './components/LoadingIndicator'
 import StructurePage from './components/StructurePage'
 import TeamPage from './components/TeamPage'
 import VolunteersPage from './components/VolunteersPage'
@@ -11,9 +12,15 @@ import BackupPage from './components/BackupPage'
 import { supabase } from './supabase'
 
 function App() {
-  const { authLoading, user } = useAuth()
+  const { authLoading, user, membership, passwordRecovery } = useAuth()
+  const location = useLocation()
 
-  if (authLoading) return <main className="center-screen"><p className="muted">Loading Sundayed…</p></main>
+  useEffect(() => {
+    document.title = pageTitle(location.pathname, passwordRecovery, Boolean(user), Boolean(membership))
+  }, [location.pathname, passwordRecovery, user, membership])
+
+  if (authLoading) return <main className="center-screen"><LoadingIndicator label="Loading Sundayed" /></main>
+  if (passwordRecovery) return <ResetPasswordPage />
 
   // Keep the invite destination through email confirmation, which returns to the configured site URL.
   if (user) {
@@ -26,6 +33,7 @@ function App() {
       <Route element={<PublicFrame />}>
         <Route path="/login" element={<AuthPage mode="login" enabled={Boolean(supabase)} />} />
         <Route path="/signup" element={<AuthPage mode="signup" enabled={Boolean(supabase)} />} />
+        <Route path="/forgot-password" element={<ForgotPasswordPage enabled={Boolean(supabase)} />} />
         <Route path="/join/:token" element={<JoinPage />} />
       </Route>
       <Route path="/" element={<MemberArea />}>
@@ -40,6 +48,21 @@ function App() {
       <Route path="*" element={<Navigate to={user ? '/' : '/login'} replace />} />
     </Routes>
   )
+}
+
+function pageTitle(pathname: string, recovering: boolean, signedIn: boolean, hasMembership: boolean) {
+  if (recovering) return 'Set a new password · Sundayed'
+  if (pathname === '/' && signedIn && !hasMembership) return 'Get started · Sundayed'
+  if (pathname === '/schedule') return 'Schedule · Sundayed'
+  if (pathname === '/schedule/image') return 'Schedule image · Sundayed'
+  if (pathname === '/volunteers') return 'Volunteers · Sundayed'
+  if (pathname === '/structure') return 'Structure · Sundayed'
+  if (pathname === '/team') return 'Team · Sundayed'
+  if (pathname === '/backup') return 'Backup · Sundayed'
+  if (pathname === '/signup') return 'Sign up · Sundayed'
+  if (pathname === '/forgot-password') return 'Reset password · Sundayed'
+  if (pathname.startsWith('/join/')) return 'Join your church · Sundayed'
+  return 'Sign in · Sundayed'
 }
 
 function PublicFrame() {
@@ -116,13 +139,15 @@ function AuthPage({ mode, enabled }: { mode: 'login' | 'signup'; enabled: boolea
           <label htmlFor={`${mode}-email`}>Email address</label>
           <input id={`${mode}-email`} type="email" autoComplete="email" placeholder="you@example.com" value={email} onChange={(event) => setEmail(event.target.value)} required />
           <label htmlFor={`${mode}-password`}>Password</label>
-          <input id={`${mode}-password`} type="password" autoComplete={isSignup ? 'new-password' : 'current-password'} placeholder="At least 6 characters" minLength={6} value={password} onChange={(event) => setPassword(event.target.value)} required />
+          <input id={`${mode}-password`} type="password" autoComplete={isSignup ? 'new-password' : 'current-password'} placeholder={isSignup ? 'At least 8 characters' : 'Enter your password'} minLength={isSignup ? 8 : undefined} value={password} onChange={(event) => setPassword(event.target.value)} required />
+          {isSignup && <small className="password-hint">Use at least 8 characters.</small>}
           {error && <p className="message error" role="alert">{error}</p>}
           {notice && <p className="message success" role="status">{notice}</p>}
           <button className="primary-button" type="submit" disabled={!enabled || submitting}>
             {submitting ? 'Please wait…' : isSignup ? 'Create account' : 'Sign in'}<span aria-hidden="true">→</span>
           </button>
         </form>
+        {!isSignup && <Link className="forgot-password-link" to="/forgot-password">Forgot password?</Link>}
         <p className="switch-mode">
           {isSignup ? 'Already have an account?' : 'New to Sundayed?'}{' '}
           <Link to={isSignup ? '/login' : '/signup'} state={location.state}>{isSignup ? 'Sign in' : 'Create an account'}</Link>
@@ -133,12 +158,76 @@ function AuthPage({ mode, enabled }: { mode: 'login' | 'signup'; enabled: boolea
   )
 }
 
+function ForgotPasswordPage({ enabled }: { enabled: boolean }) {
+  const [email, setEmail] = useState('')
+  const [submitted, setSubmitted] = useState(false)
+  const [busy, setBusy] = useState(false)
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setBusy(true)
+    try {
+      await requestPasswordReset(email)
+    } catch {
+      // Keep the response identical so the form does not reveal account existence.
+    } finally {
+      setSubmitted(true)
+      setBusy(false)
+    }
+  }
+
+  return <section className="auth-layout recovery-layout"><div className="form-panel recovery-panel">
+    <div className="form-heading"><span className="mobile-brand"><span className="brand-mark">s</span> sundayed</span><h2>Reset your password</h2><p>We’ll send a recovery link if an account matches.</p></div>
+    {submitted ? <p className="message success recovery-neutral-message" role="status">If an account exists, an email was sent</p> : <form className="auth-form" onSubmit={submit}>
+      <label htmlFor="recovery-email">Email address</label><input id="recovery-email" type="email" autoComplete="email" placeholder="you@example.com" value={email} onChange={(event) => setEmail(event.target.value)} required />
+      <button className="primary-button" type="submit" disabled={!enabled || busy}>{busy ? 'Sending…' : 'Send recovery link'}<span aria-hidden="true">→</span></button>
+    </form>}
+    <p className="switch-mode"><Link to="/login">Back to sign in</Link></p>
+  </div></section>
+}
+
+function ResetPasswordPage() {
+  const navigate = useNavigate()
+  const { clearPasswordRecovery } = useAuth()
+  const [password, setPassword] = useState('')
+  const [confirmation, setConfirmation] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setError('')
+    if (password.length < 8) { setError('Your password must be at least 8 characters.'); return }
+    if (password !== confirmation) { setError('The passwords do not match.'); return }
+    setBusy(true)
+    try {
+      await updatePassword(password)
+      clearPasswordRecovery()
+      navigate('/schedule', { replace: true })
+    } catch (updateError) {
+      setError(errorMessage(updateError))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return <main className="page-shell"><section className="home-card password-reset-card">
+    <div className="home-icon" aria-hidden="true">✳</div><p className="eyebrow">ACCOUNT SECURITY</p><h1>Set a new password</h1><p className="home-email">Choose a password with at least 8 characters.</p>
+    <form className="auth-form" onSubmit={submit}>
+      <label htmlFor="new-password">New password</label><input id="new-password" type="password" autoComplete="new-password" minLength={8} value={password} onChange={(event) => setPassword(event.target.value)} required />
+      <label htmlFor="confirm-password">Confirm new password</label><input id="confirm-password" type="password" autoComplete="new-password" minLength={8} value={confirmation} onChange={(event) => setConfirmation(event.target.value)} required />
+      {error && <p className="message error" role="alert">{error}</p>}
+      <button className="primary-button centered-button" type="submit" disabled={busy}>{busy ? 'Updating…' : 'Update password'}<span aria-hidden="true">→</span></button>
+    </form>
+  </section></main>
+}
+
 function MemberArea() {
   const { user, membership, church, role, membershipLoading, membershipError, refreshMembership } = useAuth()
   const location = useLocation()
 
   if (!user) return <Navigate to="/login" state={{ returnTo: location.pathname }} replace />
-  if (membershipLoading) return <main className="center-screen"><p className="muted">Loading your church…</p></main>
+  if (membershipLoading) return <main className="center-screen"><LoadingIndicator label="Loading your church" /></main>
   if (membershipError) {
     return <main className="page-shell"><section className="home-card">
       <div className="home-icon" aria-hidden="true">✳</div>
@@ -291,7 +380,7 @@ function JoinPage() {
   return (
     <section className="home-card join-card">
       <div className="home-icon" aria-hidden="true">✳</div>
-      {status === 'loading' && <><p className="eyebrow">JOINING YOUR COMMUNITY</p><h1>One moment…</h1><p className="home-email">We’re checking your invite.</p></>}
+      {status === 'loading' && <><p className="eyebrow">JOINING YOUR COMMUNITY</p><h1>One moment…</h1><p className="home-email"><LoadingIndicator label="Checking your invite" /></p></>}
       {status === 'success' && <><p className="eyebrow">INVITE ACCEPTED</p><h1>Welcome in.</h1><p className="home-email">You’ve joined your church community.</p><button className="primary-button centered-button" onClick={() => navigate('/schedule', { replace: true })}>Go to your church<span aria-hidden="true">→</span></button></>}
       {status === 'error' && <><p className="eyebrow">INVITE NOT ACCEPTED</p><h1>We couldn’t join you.</h1><p className="message error" role="alert">{error}</p><Link className="text-link" to="/">Back to onboarding</Link></>}
     </section>

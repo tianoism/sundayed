@@ -29,6 +29,17 @@ export async function signUp(email: string, password: string) {
   return data
 }
 
+export async function requestPasswordReset(email: string) {
+  const redirectTo = `${window.location.origin}${window.location.pathname}`
+  const { error } = await client().auth.resetPasswordForEmail(email.trim(), { redirectTo })
+  if (error) throw error
+}
+
+export async function updatePassword(password: string) {
+  const { error } = await client().auth.updateUser({ password })
+  if (error) throw error
+}
+
 export async function signOut() {
   const { error } = await client().auth.signOut()
   if (error) throw error

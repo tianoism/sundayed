@@ -210,5 +210,7 @@ export type AuthContextValue = {
   authLoading: boolean
   membershipLoading: boolean
   membershipError: string
+  passwordRecovery: boolean
+  clearPasswordRecovery: () => void
   refreshMembership: () => Promise<AppMembership | null>
 }

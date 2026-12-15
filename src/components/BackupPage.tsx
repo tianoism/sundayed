@@ -49,7 +49,7 @@ export default function BackupPage() {
       <p className="backup-privacy-note">Keep this file private. It contains names and contact details of your volunteers.</p>
       {error && <p className="message error" role="alert">{error}</p>}
       <button className="primary-button" type="button" onClick={() => void downloadBackup()} disabled={loading || !church}>{loading ? 'Preparing backup…' : 'Download backup (.zip)'}<span aria-hidden="true">↓</span></button>
-      {loading && <p className="backup-loading" role="status">Loading all records and building the ZIP…</p>}
+      {loading && <p className="backup-loading" role="status"><span className="loading-spinner" aria-hidden="true" /> Loading all records and building the ZIP…</p>}
       {summary && <div className="backup-summary" role="status"><strong>Backup downloaded</strong><p>Rows included:</p><ul>{summary.map((file) => <li key={file.name}><span>{file.name}</span><span>{file.rows.length - 1}</span></li>)}</ul></div>}
     </article>
   </section>

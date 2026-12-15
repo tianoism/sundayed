@@ -3,6 +3,7 @@ import Papa from 'papaparse'
 import { Link } from 'react-router-dom'
 import { createTag, createVolunteer, deleteVolunteer, importVolunteerRows, loadVolunteerWorkspace, updateVolunteer } from '../lib/api'
 import { errorMessage, useAuth } from '../lib/AuthContext'
+import { useDialogAccessibility } from '../lib/useDialogAccessibility'
 import type { ChurchTag, Volunteer, VolunteerImportRow, VolunteerImportSummary, VolunteerInput, VolunteerWorkspace } from '../lib/types'
 
 const emptyWorkspace: VolunteerWorkspace = { volunteers: [], tags: [], volunteerTags: [] }
@@ -202,7 +203,7 @@ export default function VolunteersPage() {
       {workspace.tags.length === 0 && <div className="volunteer-tags-note"><span aria-hidden="true">✳</span><p>No tags yet. An admin must create tags on the <Link to="/structure">Structure page</Link> first.</p></div>}
 
       <section className="volunteer-list-card">
-        <div className="volunteer-list-heading"><div><h2>Masterlist</h2><p>{filteredVolunteers.length} shown <span>·</span> {workspace.volunteers.length} total</p></div><button className="refresh-volunteers" type="button" onClick={() => void refresh()} disabled={loading || busy}>{loading ? 'Loading…' : '↻ Refresh'}</button></div>
+        <div className="volunteer-list-heading"><div><h2>Masterlist</h2><p>{filteredVolunteers.length} shown <span>·</span> {workspace.volunteers.length} total</p></div><button className="refresh-volunteers" type="button" onClick={() => void refresh()} disabled={loading || busy}>{loading ? <><span className="loading-spinner" aria-hidden="true" />Refreshing</> : '↻ Refresh'}</button></div>
         <div className="volunteer-filters">
           <label className="volunteer-search"><span aria-hidden="true">⌕</span><input type="search" placeholder="Search name or contact" value={search} onChange={(event) => setSearch(event.target.value)} /></label>
           <label><span className="sr-only">Filter by tag</span><select value={tagFilter} onChange={(event) => setTagFilter(event.target.value)}><option value="">All tags</option>{workspace.tags.map((tag) => <option key={tag.id} value={tag.id}>{tag.name}</option>)}</select></label>
@@ -259,6 +260,7 @@ function VolunteerEditor({ volunteer, tags, tagIds, volunteers, isAdmin, busy, o
   volunteer: Volunteer | null; tags: ChurchTag[]; tagIds: string[]; volunteers: Volunteer[]; isAdmin: boolean; busy: boolean; onClose: () => void
   onSave: (input: VolunteerInput) => Promise<boolean>; onCreateTag: (name: string) => Promise<ChurchTag>
 }) {
+  const dialogRef = useDialogAccessibility<HTMLElement>(onClose)
   const [name, setName] = useState(volunteer?.name ?? '')
   const [contact, setContact] = useState(volunteer?.contact ?? '')
   const [notes, setNotes] = useState(volunteer?.notes ?? '')
@@ -302,7 +304,7 @@ function VolunteerEditor({ volunteer, tags, tagIds, volunteers, isAdmin, busy, o
   }
 
   return <div className="volunteer-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) onClose() }}>
-    <aside className="volunteer-editor" role="dialog" aria-modal="true" aria-labelledby="volunteer-editor-title">
+    <aside ref={dialogRef} tabIndex={-1} className="volunteer-editor" role="dialog" aria-modal="true" aria-labelledby="volunteer-editor-title">
       <div className="editor-top"><div><p className="eyebrow">VOLUNTEER DETAILS</p><h2 id="volunteer-editor-title">{volunteer ? 'Edit volunteer' : 'Add volunteer'}</h2></div><button type="button" className="close-editor" aria-label="Close" onClick={onClose} disabled={busy}>×</button></div>
       {duplicate && <p className="duplicate-name-warning" role="status">Another volunteer has a similar name. You can still save this entry.</p>}
       <form className="volunteer-form" onSubmit={(event) => void save(event)}>
@@ -322,7 +324,8 @@ function VolunteerEditor({ volunteer, tags, tagIds, volunteers, isAdmin, busy, o
 }
 
 function DeleteVolunteerPanel({ volunteer, busy, onClose, onInactive, onDelete }: { volunteer: Volunteer; busy: boolean; onClose: () => void; onInactive: () => void; onDelete: () => void }) {
-  return <div className="volunteer-modal-backdrop" role="presentation"><section className="delete-volunteer-panel" role="dialog" aria-modal="true" aria-labelledby="delete-volunteer-title">
+  const dialogRef = useDialogAccessibility<HTMLElement>(onClose)
+  return <div className="volunteer-modal-backdrop" role="presentation"><section ref={dialogRef} tabIndex={-1} className="delete-volunteer-panel" role="dialog" aria-modal="true" aria-labelledby="delete-volunteer-title">
     <div className="editor-top"><div><p className="eyebrow">REMOVE VOLUNTEER</p><h2 id="delete-volunteer-title">Delete {volunteer.name}?</h2></div><button type="button" className="close-editor" aria-label="Close" onClick={onClose} disabled={busy}>×</button></div>
     <p>We recommend marking this volunteer <strong>Inactive</strong> instead. Deleting also removes the volunteer’s future and past assignments.</p>
     <div className="delete-volunteer-actions"><button type="button" className="secondary-button" onClick={onInactive} disabled={busy}>{busy ? 'Saving…' : 'Mark inactive'}</button><button type="button" className="danger-button" onClick={onDelete} disabled={busy}>{busy ? 'Deleting…' : 'Delete anyway'}</button></div>
