@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import {
   createScheduleEvent,
+  duplicateEvents,
   deleteScheduleEvent,
   deleteScheduleSeries,
   loadScheduleRange,
+  loadScheduleEventsInRange,
   loadScheduleSeries,
   loadStructure,
   updateScheduleEvent,
@@ -24,7 +26,9 @@ export default function SchedulePage() {
   const isAdmin = role === 'admin'
   const today = getTodayParts()
   const todayKey = dateKey(today)
-  const [month, setMonth] = useState({ year: today.year, month: today.month })
+  const [searchParams, setSearchParams] = useSearchParams()
+  const requestedMonth = parseMonthKey(searchParams.get('month'))
+  const [month, setMonth] = useState(requestedMonth ?? { year: today.year, month: today.month })
   const [selectedDate, setSelectedDate] = useState(todayKey)
   const [events, setEvents] = useState<ScheduleEvent[]>([])
   const [slots, setSlots] = useState<EventSlot[]>([])
@@ -36,6 +40,14 @@ export default function SchedulePage() {
   const [dayListDate, setDayListDate] = useState<string | null>(null)
   const [creatingDate, setCreatingDate] = useState<string | null>(null)
   const [editingEvent, setEditingEvent] = useState<ScheduleEvent | null>(null)
+  const [duplicatingEvents, setDuplicatingEvents] = useState(false)
+
+  useEffect(() => {
+    if (requestedMonth && (requestedMonth.year !== month.year || requestedMonth.month !== month.month)) {
+      setMonth(requestedMonth)
+      setSelectedDate(dateKey({ ...requestedMonth, day: 1 }))
+    }
+  }, [requestedMonth?.year, requestedMonth?.month])
 
   const calendarDays = useMemo(() => makeMonthGrid(month.year, month.month), [month])
   const rangeStart = calendarDays[0]?.key ?? dateKey({ ...month, day: 1 })
@@ -75,6 +87,7 @@ export default function SchedulePage() {
   function shiftMonth(delta: number) {
     const next = shiftCalendarMonth(month.year, month.month, delta)
     setMonth(next)
+    setSearchParams({ month: monthKey(next.year, next.month) })
     setSelectedDate(dateKey({ ...next, day: 1 }))
     setDayListDate(null)
   }
@@ -82,6 +95,7 @@ export default function SchedulePage() {
   function goToday() {
     const current = getTodayParts()
     setMonth({ year: current.year, month: current.month })
+    setSearchParams({ month: monthKey(current.year, current.month) })
     setSelectedDate(dateKey(current))
     setDayListDate(null)
   }
@@ -130,7 +144,7 @@ export default function SchedulePage() {
     <section className="schedule-page">
       <div className="schedule-heading">
         <div><p className="eyebrow"><span className="eyebrow-dot" /> YOUR CHURCH</p><h1>Schedule</h1><p>See what’s coming up in your community.</p></div>
-        <div className="schedule-heading-actions"><Link className="secondary-button schedule-image-link" to={`/schedule/image?month=${month.year}-${String(month.month).padStart(2, '0')}`}>Schedule image</Link>{isAdmin && <button className="primary-button create-event-button" type="button" onClick={() => setCreatingDate(dateKey({ ...month, day: 1 }))}>+ Create event</button>}</div>
+        <div className="schedule-heading-actions"><Link className="secondary-button schedule-image-link" to={`/schedule/image?month=${monthKey(month.year, month.month)}`}>Schedule image</Link>{isAdmin && <><button className="secondary-button duplicate-events-button" type="button" onClick={() => setDuplicatingEvents(true)}>Duplicate</button><button className="primary-button create-event-button" type="button" onClick={() => setCreatingDate(dateKey({ ...month, day: 1 }))}>+ Create event</button></>}</div>
       </div>
       {!isAdmin && <div className="readonly-note"><span aria-hidden="true">◉</span> Your schedule is read-only.</div>}
       {error && <div className="message error schedule-error" role="alert"><span>{error}</span><button type="button" className="inline-retry" onClick={() => void refresh()} disabled={loading || busy}>Reload</button></div>}
@@ -168,11 +182,122 @@ export default function SchedulePage() {
       </section>
 
       {creatingDate && <EventForm key={`create-${creatingDate}`} mode="create" churchId={church?.id ?? ''} initialDate={creatingDate} isAdmin={isAdmin} onClose={() => setCreatingDate(null)} onSaved={refresh} />}
+      {duplicatingEvents && isAdmin && church && <DuplicateEventsDialog churchId={church.id} initialMonth={month} onClose={() => setDuplicatingEvents(false)} />}
       {editingEvent && <EventForm key={`edit-${editingEvent.id}`} mode="edit" churchId={church?.id ?? ''} initialDate={editingEvent.event_date} event={editingEvent} isAdmin={isAdmin} onClose={() => setEditingEvent(null)} onSaved={async () => { await refresh(); setEditingEvent(null); setSelectedEvent(null) }} />}
       {selectedEvent && <EventDetailsPanel event={selectedEvent} slots={slots.filter((slot) => slot.event_id === selectedEvent.id)} filledCount={filledCounts[selectedEvent.id] ?? 0} isAdmin={isAdmin} churchId={church?.id ?? ''} busy={busy} actionError={error} onClose={() => setSelectedEvent(null)} onEdit={() => { setEditingEvent(selectedEvent); setSelectedEvent(null) }} onDelete={() => void handleDelete(selectedEvent)} onDeleteSeries={() => void handleDeleteSeries(selectedEvent)} />}
       {dayListDate && <DayEventsPanel date={dayListDate} events={dayListEvents} filledCounts={filledCounts} slots={slots} onClose={() => setDayListDate(null)} onSelect={(event) => { setDayListDate(null); setSelectedEvent(event) }} />}
     </section>
   )
+}
+
+type DuplicateMode = 'week' | 'month'
+type DuplicatePreviewRow = { event: ScheduleEvent; newDate: string | null; alreadyExists: boolean }
+
+function DuplicateEventsDialog({ churchId, initialMonth, onClose }: { churchId: string; initialMonth: { year: number; month: number }; onClose: () => void }) {
+  const today = getTodayParts()
+  const initialAnchor = dateKey(today)
+  const [mode, setMode] = useState<DuplicateMode>('week')
+  const [sourceWeek, setSourceWeek] = useState(initialAnchor)
+  const [targetWeek, setTargetWeek] = useState(addCalendarDays(initialAnchor, 7))
+  const [sourceMonth, setSourceMonth] = useState(monthKey(initialMonth.year, initialMonth.month))
+  const nextMonth = shiftCalendarMonth(initialMonth.year, initialMonth.month, 1)
+  const [targetMonth, setTargetMonth] = useState(monthKey(nextMonth.year, nextMonth.month))
+  const [events, setEvents] = useState<ScheduleEvent[]>([])
+  const [existing, setExisting] = useState<ScheduleEvent[]>([])
+  const [selected, setSelected] = useState<Record<string, boolean>>({})
+  const [copyAssignments, setCopyAssignments] = useState(true)
+  const [loading, setLoading] = useState(true)
+  const [running, setRunning] = useState(false)
+  const [error, setError] = useState('')
+  const [summary, setSummary] = useState({ created: 0, skipped: 0, copied: 0, assignmentsSkipped: 0 })
+  const [hasRun, setHasRun] = useState(false)
+  const [targetCalendarMonth, setTargetCalendarMonth] = useState('')
+
+  const sourceRange = mode === 'week' ? calendarWeekRange(sourceWeek) : calendarMonthRange(sourceMonth)
+  const targetRange = mode === 'week' ? calendarWeekRange(targetWeek) : calendarMonthRange(targetMonth)
+  const inputsValid = mode === 'week' ? isDateKey(sourceWeek) && isDateKey(targetWeek) : isMonthKey(sourceMonth) && isMonthKey(targetMonth)
+
+  useEffect(() => {
+    let active = true
+    if (!inputsValid) {
+      setLoading(false)
+      setEvents([])
+      setExisting([])
+      setError('Choose both a source and destination date range.')
+      return () => { active = false }
+    }
+    setLoading(true)
+    setError('')
+    setHasRun(false)
+    Promise.all([
+      loadScheduleEventsInRange(churchId, sourceRange.start, sourceRange.end),
+      loadScheduleEventsInRange(churchId, targetRange.start, targetRange.end),
+    ]).then(([sources, targets]) => {
+      if (!active) return
+      setEvents(sources)
+      setExisting(targets)
+      setSelected({})
+    }).catch((loadError: unknown) => {
+      if (active) { setEvents([]); setExisting([]); setError(errorMessage(loadError)) }
+    }).finally(() => { if (active) setLoading(false) })
+    return () => { active = false }
+  }, [churchId, sourceRange.start, sourceRange.end, targetRange.start, targetRange.end, inputsValid])
+
+  const preview = useMemo(() => events.map((event): DuplicatePreviewRow => {
+    const newDate = mode === 'week' ? moveByWeek(event.event_date, sourceWeek, targetWeek) : mapWeekdayOccurrence(event.event_date, targetMonth)
+    return {
+      event,
+      newDate,
+      alreadyExists: newDate !== null && existing.some((candidate) => candidate.event_date === newDate && candidate.title === event.title && timeKey(candidate.start_time) === timeKey(event.start_time)),
+    }
+  }), [events, existing, mode, sourceWeek, targetWeek, targetMonth])
+
+  async function runDuplicate() {
+    const chosen = preview.filter((row) => row.newDate && !row.alreadyExists && selected[row.event.id] !== false)
+    if (!chosen.length) { setError('Select at least one event with a matching destination date.'); return }
+    setRunning(true)
+    setError('')
+    setSummary({ created: 0, skipped: preview.filter((row) => row.alreadyExists).length, copied: 0, assignmentsSkipped: 0 })
+    setTargetCalendarMonth(mode === 'week' ? targetWeek.slice(0, 7) : targetMonth)
+    let totals = { created: 0, skipped: preview.filter((row) => row.alreadyExists).length, copied: 0, assignmentsSkipped: 0 }
+    try {
+      for (let start = 0; start < chosen.length; start += 60) {
+        const batch = chosen.slice(start, start + 60)
+        const result = await duplicateEvents(batch.map((row) => row.event.id), batch.map((row) => row.newDate!), copyAssignments)
+        totals = {
+          created: totals.created + result.created,
+          skipped: totals.skipped + result.skipped_existing,
+          copied: totals.copied + result.assignments_copied,
+          assignmentsSkipped: totals.assignmentsSkipped + result.assignments_skipped,
+        }
+        setSummary(totals)
+        setHasRun(true)
+      }
+    } catch (duplicateError) {
+      setError(errorMessage(duplicateError))
+      setHasRun(true)
+    } finally {
+      setRunning(false)
+    }
+  }
+
+  return <div className="schedule-modal-backdrop" role="presentation" onMouseDown={(click) => { if (click.target === click.currentTarget && !running) onClose() }}>
+    <section className="event-editor duplicate-editor" role="dialog" aria-modal="true" aria-labelledby="duplicate-heading">
+      <div className="event-editor-heading"><div><p className="eyebrow">SCHEDULE</p><h2 id="duplicate-heading">Duplicate events</h2></div><button className="close-editor" type="button" aria-label="Close" onClick={onClose} disabled={running}>×</button></div>
+      <div className="duplicate-mode-switch"><button className={mode === 'week' ? 'active' : ''} type="button" onClick={() => setMode('week')}>A week</button><button className={mode === 'month' ? 'active' : ''} type="button" onClick={() => setMode('month')}>A month</button></div>
+      {mode === 'week' ? <div className="duplicate-date-fields"><label>Pick a date in the source week<input type="date" value={sourceWeek} onChange={(event) => setSourceWeek(event.target.value)} /></label><label>Pick a date in the target week<input type="date" value={targetWeek} onChange={(event) => setTargetWeek(event.target.value)} /></label></div> : <div className="duplicate-date-fields"><label>Source month<input type="month" value={sourceMonth} onChange={(event) => setSourceMonth(event.target.value)} /></label><label>Target month<input type="month" value={targetMonth} onChange={(event) => setTargetMonth(event.target.value)} /></label></div>}
+      <p className="duplicate-week-note">Week mode uses Sunday through Saturday. Month mode matches each event’s weekday and its occurrence in the month.</p>
+      {error && <p className="message error" role="alert">{error}</p>}
+      {loading ? <p className="structure-check-loading">Loading source and destination events…</p> : preview.length === 0 ? <p className="selected-day-empty">No events fall in the selected source {mode}.</p> : <div className="duplicate-preview-wrap"><table className="duplicate-preview-table"><thead><tr><th>Include</th><th>Source date</th><th>Event</th><th>New date</th><th>Status</th></tr></thead><tbody>{preview.map((row) => {
+        const unavailable = row.newDate === null || row.alreadyExists
+        const checked = selected[row.event.id] ?? !unavailable
+        return <tr key={row.event.id}><td><input aria-label={`Include ${row.event.title}`} type="checkbox" checked={checked} disabled={unavailable || running} onChange={(event) => setSelected((current) => ({ ...current, [row.event.id]: event.target.checked }))} /></td><td>{formatDateLabel(row.event.event_date, { month: 'short', day: 'numeric', year: 'numeric' })}</td><td>{row.event.title}{row.event.start_time ? ` · ${formatTime(row.event.start_time)}` : ''}</td><td>{row.newDate ? formatDateLabel(row.newDate, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }) : '—'}</td><td>{row.newDate === null ? <span className="duplicate-no-match">No matching date</span> : row.alreadyExists ? <span className="duplicate-exists">Already exists</span> : 'Ready'}</td></tr>
+      })}</tbody></table></div>}
+      <label className="duplicate-copy-option"><input type="checkbox" checked={copyAssignments} onChange={(event) => setCopyAssignments(event.target.checked)} disabled={running} /><span><strong>Copy assignments</strong><small>Volunteers who are now inactive or no longer have the slot’s tag are skipped.</small></span></label>
+      {hasRun && <div className="duplicate-summary" role="status"><strong>{error ? 'Duplication stopped' : 'Duplication complete'}</strong><p>{summary.created} events created · {summary.skipped} events skipped · {summary.copied} assignments copied · {summary.assignmentsSkipped} assignments skipped</p>{targetCalendarMonth && <Link to={`/schedule?month=${targetCalendarMonth}`} onClick={onClose}>Open target month in calendar →</Link>}</div>}
+      <div className="event-editor-actions"><button className="primary-button" type="button" onClick={() => void runDuplicate()} disabled={!inputsValid || loading || running || preview.every((row) => row.newDate === null || row.alreadyExists)}>{running ? 'Duplicating…' : hasRun ? 'Retry selected events' : 'Duplicate selected events'}<span aria-hidden="true">→</span></button><button className="cancel-button" type="button" onClick={onClose} disabled={running}>Close</button></div>
+    </section>
+  </div>
 }
 
 function EventForm({ mode, churchId, initialDate, event, isAdmin, onClose, onSaved }: { mode: 'create' | 'edit'; churchId: string; initialDate: string; event?: ScheduleEvent; isAdmin: boolean; onClose: () => void; onSaved: () => Promise<void> }) {
@@ -459,4 +584,68 @@ function compareEventTime(a: ScheduleEvent, b: ScheduleEvent) {
   const first = a.start_time?.slice(0, 5) ?? '99:99'
   const second = b.start_time?.slice(0, 5) ?? '99:99'
   return first.localeCompare(second) || a.title.localeCompare(b.title)
+}
+
+function monthKey(year: number, month: number) {
+  return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}`
+}
+
+function parseMonthKey(value: string | null) {
+  const match = value?.match(/^(\d{4})-(\d{2})$/)
+  if (!match) return null
+  const year = Number(match[1])
+  const month = Number(match[2])
+  return month >= 1 && month <= 12 ? { year, month } : null
+}
+
+function calendarWeekRange(value: string) {
+  if (!isDateKey(value)) return { start: '', end: '' }
+  const sunday = addCalendarDays(value, -weekday(dateParts(value)))
+  return { start: sunday, end: addCalendarDays(sunday, 6) }
+}
+
+function calendarMonthRange(value: string) {
+  if (!isMonthKey(value)) return { start: '', end: '' }
+  const [year, month] = value.split('-').map(Number)
+  return { start: `${value}-01`, end: `${value}-${String(daysInMonth(year, month)).padStart(2, '0')}` }
+}
+
+function isDateKey(value: string) {
+  const match = value.match(/^(\d{4})-(\d{2})-(\d{2})$/)
+  if (!match) return false
+  const year = Number(match[1]); const month = Number(match[2]); const day = Number(match[3])
+  return month >= 1 && month <= 12 && day >= 1 && day <= daysInMonth(year, month)
+}
+
+function isMonthKey(value: string) {
+  const match = value.match(/^(\d{4})-(\d{2})$/)
+  if (!match) return false
+  const month = Number(match[2])
+  return month >= 1 && month <= 12
+}
+
+function moveByWeek(eventDate: string, sourceAnchor: string, targetAnchor: string) {
+  const sourceStart = calendarWeekRange(sourceAnchor).start
+  const targetStart = calendarWeekRange(targetAnchor).start
+  return addCalendarDays(targetStart, dateOrdinal(eventDate) - dateOrdinal(sourceStart))
+}
+
+function mapWeekdayOccurrence(eventDate: string, targetMonth: string) {
+  const { year, month, day } = dateParts(eventDate)
+  const [targetYear, targetMonthNumber] = targetMonth.split('-').map(Number)
+  const targetFirst = { year: targetYear, month: targetMonthNumber, day: 1 }
+  const weekdayIndex = weekday({ year, month, day })
+  const occurrence = Math.floor((day - 1) / 7)
+  const matchedDay = 1 + ((weekdayIndex - weekday(targetFirst) + 7) % 7) + occurrence * 7
+  if (matchedDay > daysInMonth(targetYear, targetMonthNumber)) return null
+  return dateKey({ year: targetYear, month: targetMonthNumber, day: matchedDay })
+}
+
+function dateOrdinal(value: string) {
+  const { year, month, day } = dateParts(value)
+  return Math.floor(Date.UTC(year, month - 1, day) / 86_400_000)
+}
+
+function timeKey(value: string | null) {
+  return value?.slice(0, 5) ?? ''
 }

@@ -1,6 +1,6 @@
 import type { AuthChangeEvent, Session, User } from '@supabase/supabase-js'
 import { supabase } from '../supabase'
-import type { AppMembership, ChurchTag, EventSlot, MembershipMinistry, MembershipWithChurch, MinistryNode, NewMinistryNode, ScheduleEvent, ScheduleEventInput, ScheduleImageAssignment, ScheduleImageData, ScheduleImageEvent, ScheduleRangeData, StructureData, TeamData, TeamInvite, TeamMember, Volunteer, VolunteerImportRow, VolunteerImportSummary, VolunteerInput, VolunteerName, VolunteerTag, VolunteerWorkspace } from './types'
+import type { AppMembership, BackupData, ChurchTag, DuplicateEventsResult, EventSlot, MembershipMinistry, MembershipWithChurch, MinistryNode, NewMinistryNode, ScheduleEvent, ScheduleEventInput, ScheduleImageAssignment, ScheduleImageData, ScheduleImageEvent, ScheduleRangeData, StructureData, TeamData, TeamInvite, TeamMember, Volunteer, VolunteerImportRow, VolunteerImportSummary, VolunteerInput, VolunteerName, VolunteerTag, VolunteerWorkspace } from './types'
 
 function client() {
   if (!supabase) throw new Error('Supabase is not configured. Add the required environment values and restart the app.')
@@ -753,4 +753,75 @@ export async function loadScheduleImageData(churchId: string, monthStart: string
   }
 
   return { events, slots, assignments, volunteers, ministryNodes }
+}
+
+export async function loadScheduleEventsInRange(churchId: string, startDate: string, endDate: string): Promise<ScheduleEvent[]> {
+  return loadPages<ScheduleEvent>(async (from, to) => client().from('events')
+    .select(eventSelect).eq('church_id', churchId).gte('event_date', startDate).lte('event_date', endDate)
+    .order('event_date').order('start_time').order('title').order('id').range(from, to))
+}
+
+export async function duplicateEvents(eventIds: string[], newDates: string[], copyAssignments: boolean): Promise<DuplicateEventsResult> {
+  if (eventIds.length !== newDates.length) throw new Error('Each source event needs one destination date.')
+  const { data, error } = await client().rpc('duplicate_events', {
+    p_event_ids: eventIds,
+    p_new_dates: newDates,
+    p_copy_assignments: copyAssignments,
+  })
+  if (error) throw error
+  const result = (Array.isArray(data) ? data[0] : data) as DuplicateEventsResult | null
+  if (!result) throw new Error('The database did not return a duplication summary.')
+  return result
+}
+
+async function loadPages<T>(fetchPage: (from: number, to: number) => PromiseLike<{ data: unknown[] | null; error: { message: string } | null }>): Promise<T[]> {
+  // Supabase's default page cap is 1000; keep requesting stable ranges until a short page arrives.
+  const rows: T[] = []
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await fetchPage(from, from + 999)
+    if (error) throw new Error(error.message)
+    const page = (data ?? []) as T[]
+    rows.push(...page)
+    if (page.length < 1000) return rows
+  }
+}
+
+export async function loadBackupData(churchId: string): Promise<BackupData> {
+  const [volunteers, volunteerTags, tags, nodes, events, slots, assignments, members, membershipMinistries] = await Promise.all([
+    loadPages<Volunteer>((from, to) => client().from('volunteers').select('id, church_id, name, contact, notes, active').eq('church_id', churchId).order('id').range(from, to)),
+    loadPages<VolunteerTag>((from, to) => client().from('volunteer_tags').select('volunteer_id, tag_id, church_id').eq('church_id', churchId).order('volunteer_id').order('tag_id').range(from, to)),
+    loadPages<ChurchTag>((from, to) => client().from('tags').select(tagSelect).eq('church_id', churchId).order('name').order('id').range(from, to)),
+    loadPages<MinistryNode>((from, to) => client().from('ministry_nodes').select(structureSelect).eq('church_id', churchId).order('sort_order').order('id').range(from, to)),
+    loadPages<ScheduleEvent>((from, to) => client().from('events').select(eventSelect).eq('church_id', churchId).order('event_date').order('start_time').order('id').range(from, to)),
+    loadPages<EventSlot>((from, to) => client().from('event_slots').select(eventSlotSelect).order('event_id').order('sort_order').order('id').range(from, to)),
+    loadPages<ScheduleImageAssignment>((from, to) => client().from('assignments').select('event_id, slot_id, volunteer_id').order('event_id').order('slot_id').order('volunteer_id').range(from, to)),
+    loadPages<Pick<TeamMember, 'id' | 'email' | 'role'>>((from, to) => client().from('memberships').select('id, email, role').eq('church_id', churchId).order('email').order('id').range(from, to)),
+    loadPages<MembershipMinistry>((from, to) => client().from('membership_ministries').select('membership_id, node_id, church_id').eq('church_id', churchId).order('membership_id').order('node_id').range(from, to)),
+  ])
+
+  const relevantEventIds = new Set(events.map((event) => event.id))
+  const relevantSlots = slots.filter((slot) => relevantEventIds.has(slot.event_id))
+  const relevantSlotIds = new Set(relevantSlots.map((slot) => slot.id))
+  const relevantAssignments = assignments.filter((assignment) => relevantSlotIds.has(assignment.slot_id))
+  const volunteerIds = new Set(volunteers.map((volunteer) => volunteer.id))
+  const tagsByVolunteer = new Map<string, string[]>()
+  const tagById = new Map(tags.map((tag) => [tag.id, tag.name]))
+  for (const link of volunteerTags) {
+    if (!volunteerIds.has(link.volunteer_id)) continue
+    const names = tagsByVolunteer.get(link.volunteer_id) ?? []
+    const name = tagById.get(link.tag_id)
+    if (name) names.push(name)
+    tagsByVolunteer.set(link.volunteer_id, names)
+  }
+  return {
+    volunteers: volunteers.map((volunteer) => ({ ...volunteer, tags: (tagsByVolunteer.get(volunteer.id) ?? []).sort((a, b) => a.localeCompare(b)) })),
+    tags,
+    nodes,
+    events,
+    slots: relevantSlots,
+    assignments: relevantAssignments,
+    volunteerNames: volunteers.map(({ id, name }) => ({ id, name })),
+    members,
+    membershipMinistries,
+  }
 }

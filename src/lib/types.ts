@@ -161,6 +161,26 @@ export type ScheduleEventInput = {
   series_id: string | null
 }
 
+export type DuplicateEventsResult = {
+  created: number
+  skipped_existing: number
+  assignments_copied: number
+  assignments_skipped: number
+  new_event_ids: string[]
+}
+
+export type BackupData = {
+  volunteers: (Volunteer & { tags: string[] })[]
+  tags: ChurchTag[]
+  nodes: MinistryNode[]
+  events: ScheduleEvent[]
+  slots: EventSlot[]
+  assignments: ScheduleImageAssignment[]
+  volunteerNames: VolunteerName[]
+  members: Pick<TeamMember, 'id' | 'email' | 'role'>[]
+  membershipMinistries: MembershipMinistry[]
+}
+
 export type ScheduleImageEvent = Pick<ScheduleEvent, 'id' | 'title' | 'event_type' | 'event_date' | 'start_time'>
 
 export type ScheduleImageAssignment = {

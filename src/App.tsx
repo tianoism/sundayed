@@ -7,6 +7,7 @@ import TeamPage from './components/TeamPage'
 import VolunteersPage from './components/VolunteersPage'
 import SchedulePage from './components/SchedulePage'
 import ScheduleImagePage from './components/ScheduleImagePage'
+import BackupPage from './components/BackupPage'
 import { supabase } from './supabase'
 
 function App() {
@@ -31,6 +32,7 @@ function App() {
         <Route index element={<Navigate to="/schedule" replace />} />
         <Route path="schedule" element={<SchedulePage />} />
         <Route path="schedule/image" element={<ScheduleImagePage />} />
+        <Route path="backup" element={<BackupPage />} />
         <Route path="volunteers" element={<VolunteersPage />} />
         <Route path="structure" element={<StructurePage />} />
         <Route path="team" element={<TeamPage />} />
@@ -321,6 +323,7 @@ function AppShell({ children, churchName, email, role }: { children: React.React
     { to: '/volunteers', label: 'Volunteers', icon: '♧' },
     { to: '/structure', label: 'Structure', icon: '⌘' },
     { to: '/team', label: 'Team', icon: '♙' },
+    ...(role === 'admin' ? [{ to: '/backup', label: 'Backup', icon: '↓' }] : []),
   ]
 
   return (
