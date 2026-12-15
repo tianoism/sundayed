@@ -88,6 +88,63 @@ button:disabled { cursor: not-allowed; opacity: .56; }
   .form-panel { padding-right: 21px; padding-left: 21px; }
 }
 
+/* Schedule image preview and export controls. */
+.schedule-image-page { display: grid; gap: 18px; }
+.schedule-image-page-heading { display: flex; align-items: end; justify-content: space-between; gap: 18px; }
+.schedule-image-page-heading h1 { margin: 0; color: #344b3c; font-family: 'Playfair Display', Georgia, serif; font-size: 38px; font-weight: 500; }
+.schedule-image-page-heading p:last-child { margin: 6px 0 0; color: #78847a; font-size: 12px; }
+.back-to-schedule { flex: 0 0 auto; }
+.schedule-image-controls { display: grid; gap: 15px; padding: 15px 17px; border: 1px solid #e3e9e1; border-radius: 8px; background: #fff; }
+.image-month-controls { display: flex; align-items: center; gap: 9px; }
+.image-month-controls h2 { min-width: 175px; margin: 0; color: #344b3c; font-family: 'Playfair Display', Georgia, serif; font-size: 21px; font-weight: 500; text-align: center; }
+.image-month-controls button { min-width: 33px; height: 32px; padding: 0 9px; border: 1px solid #dfe7de; border-radius: 5px; background: #fff; color: #3c5746; cursor: pointer; }
+.image-month-controls .image-today-button { margin-left: 3px; font-size: 11px; }
+.image-view-controls { display: flex; align-items: end; flex-wrap: wrap; gap: 13px 18px; }
+.image-view-controls > label:not(.image-check) { display: grid; gap: 5px; color: #68776b; font-size: 10px; font-weight: 600; }
+.image-view-controls select { min-width: 175px; height: 34px; padding: 0 9px; border: 1px solid #dfe7de; border-radius: 5px; background: #fff; color: #344b3c; font: inherit; font-size: 11px; }
+.image-check { position: relative; display: flex; align-items: center; gap: 7px; min-height: 34px; color: #667369; font-size: 10px; cursor: pointer; }
+.image-check input { position: absolute; opacity: 0; }
+.small-check { display: inline-grid; width: 15px; height: 15px; place-items: center; border: 1px solid #bdc9bd; border-radius: 3px; background: #fff; }
+.image-check input:checked + .small-check { border-color: #4d7558; background: #4d7558; }
+.image-check input:checked + .small-check::after { content: '✓'; color: #fff; font-size: 11px; }
+.image-check input:focus-visible + .small-check { outline: 2px solid #92b69a; outline-offset: 2px; }
+.schedule-image-loading, .schedule-image-empty { display: grid; justify-items: center; gap: 8px; padding: 42px 20px; border: 1px solid #e5ebe3; border-radius: 8px; background: #fff; text-align: center; }
+.schedule-image-loading p, .schedule-image-empty p { margin: 0; color: #7b877e; font-size: 12px; }
+.schedule-image-empty h2 { margin: 0; color: #354b3c; font: 500 23px 'Playfair Display', Georgia, serif; }
+.schedule-image-empty .primary-button { margin-top: 7px; }
+.schedule-image-previews { display: grid; gap: 16px; min-width: 0; }
+.schedule-image-preview-card { min-width: 0; overflow: hidden; border: 1px solid #e3e9e1; border-radius: 8px; background: #fff; }
+.image-preview-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border-bottom: 1px solid #edf0eb; }
+.image-preview-toolbar > div:first-child { display: grid; gap: 3px; }
+.image-preview-toolbar strong { color: #3d5144; font-size: 11px; }
+.image-preview-toolbar > div:first-child span { color: #8a948b; font-size: 9px; }
+.image-preview-actions { display: flex; flex-wrap: wrap; justify-content: end; gap: 6px; }
+.image-preview-actions button { min-height: 31px; padding: 0 10px; font-size: 10px; }
+.schedule-image-canvas-viewport { max-width: 100%; overflow: auto; padding: 14px; background: #f6f8f5; }
+.schedule-image-canvas-viewport canvas { display: block; height: auto; margin: 0 auto; }
+.schedule-image-canvas-viewport.canvas-fit canvas { width: min(100%, var(--canvas-width)); }
+.schedule-image-canvas-viewport.canvas-zoomed canvas { width: var(--canvas-width); max-width: none; }
+.image-copy-message { margin: 0; padding: 7px 14px; color: #4d7558; background: #f1f7f0; font-size: 10px; }
+.image-copy-error { color: #a13f35; background: #fff4f1; }
+.schedule-image-error { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+
+@media (max-width: 650px) {
+  .schedule-image-page { gap: 12px; }
+  .schedule-image-page-heading { align-items: start; flex-direction: column; gap: 10px; }
+  .schedule-image-page-heading h1 { font-size: 31px; }
+  .schedule-image-page-heading p:last-child { font-size: 11px; }
+  .schedule-image-controls { padding: 12px; }
+  .image-month-controls { gap: 6px; }
+  .image-month-controls h2 { flex: 1; min-width: 0; font-size: 18px; }
+  .image-view-controls { display: grid; grid-template-columns: 1fr; gap: 7px; }
+  .image-view-controls > label:not(.image-check), .image-view-controls select { width: 100%; }
+  .image-check { min-height: 27px; }
+  .image-preview-toolbar { align-items: start; flex-direction: column; }
+  .image-preview-actions { justify-content: start; }
+  .image-preview-actions button { flex: 1 1 auto; }
+  .schedule-image-canvas-viewport { padding: 8px; }
+}
+
 /* Church onboarding and signed-in app shell. */
 .onboarding-page { min-height: 100vh; }
 .onboarding-topbar { width: min(1180px, 100% - 64px); margin: 0 auto; }

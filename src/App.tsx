@@ -6,6 +6,7 @@ import StructurePage from './components/StructurePage'
 import TeamPage from './components/TeamPage'
 import VolunteersPage from './components/VolunteersPage'
 import SchedulePage from './components/SchedulePage'
+import ScheduleImagePage from './components/ScheduleImagePage'
 import { supabase } from './supabase'
 
 function App() {
@@ -29,6 +30,7 @@ function App() {
       <Route path="/" element={<MemberArea />}>
         <Route index element={<Navigate to="/schedule" replace />} />
         <Route path="schedule" element={<SchedulePage />} />
+        <Route path="schedule/image" element={<ScheduleImagePage />} />
         <Route path="volunteers" element={<VolunteersPage />} />
         <Route path="structure" element={<StructurePage />} />
         <Route path="team" element={<TeamPage />} />

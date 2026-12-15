@@ -161,6 +161,27 @@ export type ScheduleEventInput = {
   series_id: string | null
 }
 
+export type ScheduleImageEvent = Pick<ScheduleEvent, 'id' | 'title' | 'event_type' | 'event_date' | 'start_time'>
+
+export type ScheduleImageAssignment = {
+  event_id: string
+  slot_id: string
+  volunteer_id: string
+}
+
+export type VolunteerName = {
+  id: string
+  name: string
+}
+
+export type ScheduleImageData = {
+  events: ScheduleImageEvent[]
+  slots: EventSlot[]
+  assignments: ScheduleImageAssignment[]
+  volunteers: VolunteerName[]
+  ministryNodes: Pick<MinistryNode, 'id' | 'parent_id' | 'name' | 'sort_order'>[]
+}
+
 export type AuthContextValue = {
   user: User | null
   membership: Membership | null

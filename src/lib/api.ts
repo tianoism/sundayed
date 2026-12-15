@@ -1,6 +1,6 @@
 import type { AuthChangeEvent, Session, User } from '@supabase/supabase-js'
 import { supabase } from '../supabase'
-import type { AppMembership, ChurchTag, EventSlot, MembershipMinistry, MembershipWithChurch, MinistryNode, NewMinistryNode, ScheduleEvent, ScheduleEventInput, ScheduleRangeData, StructureData, TeamData, TeamInvite, TeamMember, Volunteer, VolunteerImportRow, VolunteerImportSummary, VolunteerInput, VolunteerTag, VolunteerWorkspace } from './types'
+import type { AppMembership, ChurchTag, EventSlot, MembershipMinistry, MembershipWithChurch, MinistryNode, NewMinistryNode, ScheduleEvent, ScheduleEventInput, ScheduleImageAssignment, ScheduleImageData, ScheduleImageEvent, ScheduleRangeData, StructureData, TeamData, TeamInvite, TeamMember, Volunteer, VolunteerImportRow, VolunteerImportSummary, VolunteerInput, VolunteerName, VolunteerTag, VolunteerWorkspace } from './types'
 
 function client() {
   if (!supabase) throw new Error('Supabase is not configured. Add the required environment values and restart the app.')
@@ -691,4 +691,66 @@ export async function deleteScheduleSeries(churchId: string, event: ScheduleEven
     })
   }
   return laterEvents.length
+}
+
+export async function loadScheduleImageData(churchId: string, monthStart: string, monthEnd: string): Promise<ScheduleImageData> {
+  const events: ScheduleImageEvent[] = []
+  for (let offset = 0; ; offset += 1000) {
+    const { data, error } = await client().from('events')
+      .select('id, title, event_type, event_date, start_time')
+      .eq('church_id', churchId).gte('event_date', monthStart).lte('event_date', monthEnd)
+      .order('event_date').order('start_time').order('title').order('id')
+      .range(offset, offset + 999)
+    if (error) throw error
+    const page = (data ?? []) as ScheduleImageEvent[]
+    events.push(...page)
+    if (page.length < 1000) break
+  }
+
+  const eventIds = events.map((event) => event.id)
+  const slots: EventSlot[] = []
+  const assignments: ScheduleImageAssignment[] = []
+  for (let start = 0; start < eventIds.length; start += 200) {
+    const idBatch = eventIds.slice(start, start + 200)
+    for (let offset = 0; ; offset += 1000) {
+      const { data, error } = await client().from('event_slots').select(eventSlotSelect)
+        .in('event_id', idBatch).order('event_id').order('sort_order').order('id')
+        .range(offset, offset + 999)
+      if (error) throw error
+      const page = (data ?? []) as EventSlot[]
+      slots.push(...page)
+      if (page.length < 1000) break
+    }
+    for (let offset = 0; ; offset += 1000) {
+      const { data, error } = await client().from('assignments').select('event_id, slot_id, volunteer_id')
+        .in('event_id', idBatch).order('event_id').order('slot_id').order('volunteer_id')
+        .range(offset, offset + 999)
+      if (error) throw error
+      const page = (data ?? []) as ScheduleImageAssignment[]
+      assignments.push(...page)
+      if (page.length < 1000) break
+    }
+  }
+
+  const volunteerIds = [...new Set(assignments.map((assignment) => assignment.volunteer_id))]
+  const volunteers: VolunteerName[] = []
+  for (let start = 0; start < volunteerIds.length; start += 200) {
+    const { data, error } = await client().from('volunteers').select('id, name')
+      .eq('church_id', churchId).in('id', volunteerIds.slice(start, start + 200)).order('name').order('id')
+    if (error) throw error
+    volunteers.push(...((data ?? []) as VolunteerName[]))
+  }
+
+  const ministryNodes: ScheduleImageData['ministryNodes'] = []
+  for (let offset = 0; ; offset += 1000) {
+    const { data, error } = await client().from('ministry_nodes')
+      .select('id, parent_id, name, sort_order').eq('church_id', churchId)
+      .order('sort_order').order('name').order('id').range(offset, offset + 999)
+    if (error) throw error
+    const page = (data ?? []) as ScheduleImageData['ministryNodes']
+    ministryNodes.push(...page)
+    if (page.length < 1000) break
+  }
+
+  return { events, slots, assignments, volunteers, ministryNodes }
 }
