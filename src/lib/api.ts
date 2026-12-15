@@ -1,6 +1,6 @@
 import type { AuthChangeEvent, Session, User } from '@supabase/supabase-js'
 import { supabase } from '../supabase'
-import type { AppMembership, ChurchTag, MembershipMinistry, MembershipWithChurch, MinistryNode, NewMinistryNode, StructureData, TeamData, TeamInvite, TeamMember } from './types'
+import type { AppMembership, ChurchTag, MembershipMinistry, MembershipWithChurch, MinistryNode, NewMinistryNode, StructureData, TeamData, TeamInvite, TeamMember, Volunteer, VolunteerImportRow, VolunteerImportSummary, VolunteerInput, VolunteerTag, VolunteerWorkspace } from './types'
 
 function client() {
   if (!supabase) throw new Error('Supabase is not configured. Add the required environment values and restart the app.')
@@ -383,4 +383,183 @@ export async function removeTeamMember(churchId: string, member: TeamMember, act
   const { error: deleteMemberError } = await client().from('memberships').delete().eq('church_id', churchId).eq('id', member.id)
   if (deleteMemberError) throw deleteMemberError
   await logStructureActivity(churchId, 'remove', 'membership', member.id, { email: member.email, role: member.role })
+}
+
+async function loadAllVolunteers(churchId: string) {
+  const rows: Volunteer[] = []
+  for (let offset = 0; ; offset += 1000) {
+    const { data, error } = await client().from('volunteers')
+      .select('id, church_id, name, contact, notes, active')
+      .eq('church_id', churchId)
+      .order('name')
+      .order('id')
+      .range(offset, offset + 999)
+    if (error) throw error
+    const page = (data ?? []) as Volunteer[]
+    rows.push(...page)
+    if (page.length < 1000) break
+  }
+  return rows
+}
+
+async function loadVolunteerTags(churchId: string) {
+  const rows: VolunteerTag[] = []
+  for (let offset = 0; ; offset += 1000) {
+    const { data, error } = await client().from('volunteer_tags')
+      .select('volunteer_id, tag_id, church_id')
+      .eq('church_id', churchId)
+      .order('volunteer_id')
+      .order('tag_id')
+      .range(offset, offset + 999)
+    if (error) throw error
+    const page = (data ?? []) as VolunteerTag[]
+    rows.push(...page)
+    if (page.length < 1000) break
+  }
+  return rows
+}
+
+export async function loadVolunteerWorkspace(churchId: string): Promise<VolunteerWorkspace> {
+  const [volunteers, volunteerTags, tagResult] = await Promise.all([
+    loadAllVolunteers(churchId),
+    loadVolunteerTags(churchId),
+    client().from('tags').select(tagSelect).eq('church_id', churchId).order('name'),
+  ])
+  if (tagResult.error) throw tagResult.error
+  return { volunteers, volunteerTags, tags: (tagResult.data ?? []) as ChurchTag[] }
+}
+
+async function syncVolunteerTags(churchId: string, volunteerId: string, oldTagIds: string[], newTagIds: string[]) {
+  const oldSet = new Set(oldTagIds)
+  const newSet = new Set(newTagIds)
+  const toAdd = [...newSet].filter((id) => !oldSet.has(id))
+  const toRemove = [...oldSet].filter((id) => !newSet.has(id))
+  if (toAdd.length) {
+    const { error } = await client().from('volunteer_tags').insert(toAdd.map((tagId) => ({ volunteer_id: volunteerId, tag_id: tagId, church_id: churchId })))
+    if (error) throw error
+    for (const tagId of toAdd) await logStructureActivity(churchId, 'tag_add', 'volunteer', volunteerId, { tag_id: tagId })
+  }
+  for (const tagId of toRemove) {
+    const { error } = await client().from('volunteer_tags').delete().eq('church_id', churchId).eq('volunteer_id', volunteerId).eq('tag_id', tagId)
+    if (error) throw error
+    await logStructureActivity(churchId, 'tag_remove', 'volunteer', volunteerId, { tag_id: tagId })
+  }
+}
+
+export async function createVolunteer(churchId: string, input: VolunteerInput): Promise<Volunteer> {
+  const name = input.name.trim()
+  if (!name) throw new Error('Volunteer name is required.')
+  const { data, error } = await client().from('volunteers').insert({
+    church_id: churchId,
+    name,
+    contact: input.contact.trim() || null,
+    notes: input.notes.trim() || null,
+    active: input.active,
+  }).select('id, church_id, name, contact, notes, active').single()
+  if (error) throw error
+  const volunteer = data as Volunteer
+  await logStructureActivity(churchId, 'create', 'volunteer', volunteer.id, { name: volunteer.name, active: volunteer.active })
+  await syncVolunteerTags(churchId, volunteer.id, [], input.tagIds)
+  return volunteer
+}
+
+export async function updateVolunteer(churchId: string, volunteer: Volunteer, input: VolunteerInput, oldTagIds: string[]): Promise<Volunteer> {
+  const name = input.name.trim()
+  if (!name) throw new Error('Volunteer name is required.')
+  const { data, error } = await client().from('volunteers').update({
+    name,
+    contact: input.contact.trim() || null,
+    notes: input.notes.trim() || null,
+    active: input.active,
+  }).eq('church_id', churchId).eq('id', volunteer.id).select('id, church_id, name, contact, notes, active').single()
+  if (error) throw error
+  const updated = data as Volunteer
+  await logStructureActivity(churchId, 'edit', 'volunteer', volunteer.id, {
+    name_from: volunteer.name,
+    name_to: updated.name,
+    active_from: volunteer.active,
+    active_to: updated.active,
+  })
+  await syncVolunteerTags(churchId, volunteer.id, oldTagIds, input.tagIds)
+  return updated
+}
+
+export async function deleteVolunteer(churchId: string, volunteer: Volunteer, tagIds: string[]) {
+  // Remove tag links explicitly so each tag change can be recorded before deleting the volunteer.
+  for (const tagId of tagIds) {
+    const { error } = await client().from('volunteer_tags').delete().eq('church_id', churchId).eq('volunteer_id', volunteer.id).eq('tag_id', tagId)
+    if (error) throw error
+    await logStructureActivity(churchId, 'tag_remove', 'volunteer', volunteer.id, { tag_id: tagId })
+  }
+  const { error } = await client().from('volunteers').delete().eq('church_id', churchId).eq('id', volunteer.id)
+  if (error) throw error
+  await logStructureActivity(churchId, 'delete', 'volunteer', volunteer.id, { name: volunteer.name })
+}
+
+export async function importVolunteerRows(churchId: string, rows: VolunteerImportRow[], createMissingTags: boolean): Promise<VolunteerImportSummary> {
+  const existing = await loadVolunteerWorkspace(churchId)
+  const knownTags = new Map(existing.tags.map((tag) => [tag.name.trim().toLocaleLowerCase(), tag]))
+  const seenNames = new Set(existing.volunteers.map((volunteer) => volunteer.name.trim().toLocaleLowerCase()))
+  const validRows: VolunteerImportRow[] = []
+  let duplicates = 0
+  let errors = 0
+
+  for (const row of rows) {
+    const name = row.name.trim()
+    if (!name) { errors += 1; continue }
+    const normalized = name.toLocaleLowerCase()
+    if (seenNames.has(normalized)) { duplicates += 1; continue }
+    seenNames.add(normalized)
+    validRows.push({ ...row, name })
+  }
+
+  const unknownByName = new Map<string, string>()
+  for (const name of validRows.flatMap((row) => row.tagNames.map((tag) => tag.trim()).filter(Boolean))) {
+    const normalized = name.toLocaleLowerCase()
+    if (!knownTags.has(normalized) && !unknownByName.has(normalized)) unknownByName.set(normalized, name)
+  }
+  const unknownNames = [...unknownByName.values()]
+  let tagsCreated = 0
+  const unknownTagsSkipped: string[] = []
+  if (createMissingTags) {
+    for (const name of unknownNames) {
+      const tag = await createTag(churchId, name)
+      knownTags.set(name.toLocaleLowerCase(), tag)
+      tagsCreated += 1
+    }
+  } else {
+    unknownTagsSkipped.push(...unknownNames)
+  }
+
+  let created = 0
+  for (let offset = 0; offset < validRows.length; offset += 100) {
+    const batch = validRows.slice(offset, offset + 100)
+    const { data, error } = await client().from('volunteers').insert(batch.map((row) => ({
+      church_id: churchId,
+      name: row.name,
+      contact: row.contact.trim() || null,
+      notes: row.notes.trim() || null,
+      active: true,
+    }))).select('id, church_id, name, contact, notes, active')
+    if (error) throw error
+    const inserted = (data ?? []) as Volunteer[]
+    const rowByName = new Map(batch.map((row) => [row.name.toLocaleLowerCase(), row]))
+    const volunteerByName = new Map(inserted.map((volunteer) => [volunteer.name.toLocaleLowerCase(), volunteer]))
+    const links: VolunteerTag[] = []
+    for (const [normalizedName, row] of rowByName) {
+      const volunteer = volunteerByName.get(normalizedName)
+      if (!volunteer) continue
+      const ids = new Set(row.tagNames.map((tagName) => knownTags.get(tagName.trim().toLocaleLowerCase())?.id).filter((id): id is string => Boolean(id)))
+      for (const tagId of ids) links.push({ church_id: churchId, volunteer_id: volunteer.id, tag_id: tagId })
+    }
+    for (let linkOffset = 0; linkOffset < links.length; linkOffset += 500) {
+      const { error: linkError } = await client().from('volunteer_tags').insert(links.slice(linkOffset, linkOffset + 500))
+      if (linkError) throw linkError
+    }
+    created += inserted.length
+  }
+
+  const summary = { created, duplicates, errors, tagsCreated, unknownTagsSkipped }
+  await logStructureActivity(churchId, 'import', 'volunteers', churchId, summary)
+  return summary
 }

@@ -4,6 +4,7 @@ import { acceptInvite, createChurch, signIn, signOut, signUp } from './lib/api'
 import { errorMessage, useAuth } from './lib/AuthContext'
 import StructurePage from './components/StructurePage'
 import TeamPage from './components/TeamPage'
+import VolunteersPage from './components/VolunteersPage'
 import { supabase } from './supabase'
 
 function App() {
@@ -27,7 +28,7 @@ function App() {
       <Route path="/" element={<MemberArea />}>
         <Route index element={<Navigate to="/schedule" replace />} />
         <Route path="schedule" element={<ComingSoon title="Schedule" />} />
-        <Route path="volunteers" element={<ComingSoon title="Volunteers" />} />
+        <Route path="volunteers" element={<VolunteersPage />} />
         <Route path="structure" element={<StructurePage />} />
         <Route path="team" element={<TeamPage />} />
       </Route>

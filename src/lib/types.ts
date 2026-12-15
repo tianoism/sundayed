@@ -78,6 +78,51 @@ export type TeamData = {
   nodes: MinistryNode[]
 }
 
+export type Volunteer = {
+  id: string
+  church_id: string
+  name: string
+  contact: string | null
+  notes: string | null
+  active: boolean
+}
+
+export type VolunteerTag = {
+  volunteer_id: string
+  tag_id: string
+  church_id: string
+}
+
+export type VolunteerWorkspace = {
+  volunteers: Volunteer[]
+  tags: ChurchTag[]
+  volunteerTags: VolunteerTag[]
+}
+
+export type VolunteerInput = {
+  name: string
+  contact: string
+  notes: string
+  active: boolean
+  tagIds: string[]
+}
+
+export type VolunteerImportRow = {
+  rowNumber: number
+  name: string
+  contact: string
+  notes: string
+  tagNames: string[]
+}
+
+export type VolunteerImportSummary = {
+  created: number
+  duplicates: number
+  errors: number
+  tagsCreated: number
+  unknownTagsSkipped: string[]
+}
+
 export type AuthContextValue = {
   user: User | null
   membership: Membership | null
