@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, Navigate, Outlet, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { acceptInvite, createChurch, signIn, signOut, signUp } from './lib/api'
 import { errorMessage, useAuth } from './lib/AuthContext'
+import StructurePage from './components/StructurePage'
 import { supabase } from './supabase'
 
 function App() {
@@ -26,7 +27,7 @@ function App() {
         <Route index element={<Navigate to="/schedule" replace />} />
         <Route path="schedule" element={<ComingSoon title="Schedule" />} />
         <Route path="volunteers" element={<ComingSoon title="Volunteers" />} />
-        <Route path="structure" element={<ComingSoon title="Structure" />} />
+        <Route path="structure" element={<StructurePage />} />
         <Route path="team" element={<ComingSoon title="Team" />} />
       </Route>
       <Route path="*" element={<Navigate to={user ? '/' : '/login'} replace />} />

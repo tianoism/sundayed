@@ -1,0 +1,311 @@
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
+import {
+  createExampleStructure,
+  createMinistryNode,
+  createTag,
+  deleteMinistrySubtree,
+  deleteTag,
+  loadStructure,
+  renameMinistryNode,
+  renameTag,
+  reorderMinistrySiblings,
+  setMinistryNodeTag,
+} from '../lib/api'
+import { errorMessage, useAuth } from '../lib/AuthContext'
+import type { ChurchTag, MinistryNode, StructureData } from '../lib/types'
+
+export default function StructurePage() {
+  const { church, role } = useAuth()
+  const [data, setData] = useState<StructureData>({ tags: [], nodes: [] })
+  const [loading, setLoading] = useState(true)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [expanded, setExpanded] = useState<Set<string>>(new Set())
+  const [tagName, setTagName] = useState('')
+  const [addingMinistry, setAddingMinistry] = useState(false)
+
+  const isAdmin = role === 'admin'
+  const refresh = useCallback(async () => {
+    if (!church) return
+    setLoading(true)
+    setError('')
+    try {
+      const next = await loadStructure(church.id)
+      setData(next)
+      setExpanded(new Set(next.nodes.filter((node) => next.nodes.some((item) => item.parent_id === node.id)).map((node) => node.id)))
+    } catch (loadError) {
+      setError(errorMessage(loadError))
+    } finally {
+      setLoading(false)
+    }
+  }, [church])
+
+  useEffect(() => { void refresh() }, [refresh])
+
+  async function mutate(action: () => Promise<void>): Promise<boolean> {
+    setBusy(true)
+    setError('')
+    try {
+      await action()
+      await refresh()
+      return true
+    } catch (mutationError) {
+      // Keep the last loaded tree so a partially completed example can be retried safely.
+      setError(errorMessage(mutationError))
+      return false
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function addTag(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!church) return
+    const name = tagName.trim()
+    if (!name) return
+    await mutate(async () => {
+      await createTag(church.id, name)
+      setTagName('')
+    })
+  }
+
+  async function addMinistry(name: string) {
+    if (!church) return
+    const nextOrder = data.nodes.filter((node) => node.parent_id === null).reduce((max, node) => Math.max(max, node.sort_order), -1) + 1
+    await mutate(async () => {
+      await createMinistryNode({ church_id: church.id, parent_id: null, name, tag_id: null, sort_order: nextOrder })
+      setAddingMinistry(false)
+    })
+  }
+
+  async function startExample() {
+    if (!church) return
+    await mutate(() => createExampleStructure(church.id))
+  }
+
+  async function handleRenameTag(tag: ChurchTag, name: string): Promise<boolean> {
+    if (!church) return false
+    return mutate(async () => { await renameTag(church.id, tag, name) })
+  }
+
+  async function handleDeleteTag(tag: ChurchTag): Promise<boolean> {
+    if (!church) return false
+    return mutate(async () => { await deleteTag(church.id, tag) })
+  }
+
+  async function handleCreateChild(parent: MinistryNode, name: string, tagId: string | null): Promise<boolean> {
+    if (!church) return false
+    const siblings = data.nodes.filter((node) => node.parent_id === parent.id)
+    const nextOrder = siblings.reduce((max, node) => Math.max(max, node.sort_order), -1) + 1
+    return mutate(async () => {
+      await createMinistryNode({ church_id: church.id, parent_id: parent.id, name, tag_id: tagId, sort_order: nextOrder })
+    })
+  }
+
+  async function handleAddSlots(parent: MinistryNode, baseName: string, count: number, tagId: string): Promise<boolean> {
+    if (!church) return false
+    const siblings = data.nodes.filter((node) => node.parent_id === parent.id)
+    const firstOrder = siblings.reduce((max, node) => Math.max(max, node.sort_order), -1) + 1
+    return mutate(async () => {
+      for (let index = 0; index < count; index += 1) {
+        const name = count === 1 ? baseName : `${baseName} ${index + 1}`
+        await createMinistryNode({ church_id: church.id, parent_id: parent.id, name, tag_id: tagId, sort_order: firstOrder + index })
+      }
+    })
+  }
+
+  async function handleNodeRename(node: MinistryNode, name: string): Promise<boolean> {
+    if (!church) return false
+    return mutate(async () => { await renameMinistryNode(church.id, node, name) })
+  }
+
+  async function handleTagChange(node: MinistryNode, tagId: string | null): Promise<boolean> {
+    if (!church) return false
+    return mutate(async () => { await setMinistryNodeTag(church.id, node, tagId) })
+  }
+
+  async function handleDeleteNode(node: MinistryNode): Promise<boolean> {
+    if (!church) return false
+    return mutate(async () => { await deleteMinistrySubtree(church.id, node.id, data.nodes) })
+  }
+
+  async function handleMove(first: MinistryNode, second: MinistryNode): Promise<boolean> {
+    if (!church) return false
+    return mutate(async () => { await reorderMinistrySiblings(church.id, first, second) })
+  }
+
+  const roots = useMemo(() => data.nodes.filter((node) => node.parent_id === null).sort(bySort), [data.nodes])
+  const childrenByParent = useMemo(() => {
+    const map = new Map<string, MinistryNode[]>()
+    for (const node of data.nodes) {
+      if (node.parent_id === null) continue
+      const siblings = map.get(node.parent_id) ?? []
+      siblings.push(node)
+      map.set(node.parent_id, siblings)
+    }
+    for (const siblings of map.values()) siblings.sort(bySort)
+    return map
+  }, [data.nodes])
+
+  if (loading && data.tags.length === 0 && data.nodes.length === 0) return <section className="structure-loading"><span className="loading-mark">✳</span><p>Loading your church structure…</p></section>
+
+  return (
+    <section className="structure-page">
+      <div className="structure-heading">
+        <div><p className="eyebrow"><span className="eyebrow-dot" /> CHURCH SETUP</p><h1>Structure</h1><p className="structure-subtitle">Shape your ministries and the roles that serve within them.</p></div>
+        {isAdmin && data.nodes.length > 0 && <button className="primary-button heading-action" type="button" onClick={() => setAddingMinistry((open) => !open)} disabled={busy}>+ Add ministry</button>}
+      </div>
+
+      {!isAdmin && <div className="readonly-note"><span aria-hidden="true">◉</span> You can view your church structure. Only admins can make changes.</div>}
+      {error && <div className="message error structure-error" role="alert"><span>{error}</span><button type="button" className="inline-retry" onClick={() => void refresh()} disabled={loading}>Reload</button></div>}
+
+      <div className="structure-layout">
+        <TagsPanel tags={data.tags} nodes={data.nodes} isAdmin={isAdmin} busy={busy} tagName={tagName} setTagName={setTagName} onAdd={addTag} onRename={handleRenameTag} onDelete={handleDeleteTag} />
+        <section className="editor-panel">
+          <div className="panel-heading"><div><p className="eyebrow">MINISTRIES &amp; SLOTS</p><h2>Church structure</h2></div><span className="count-label">{busy ? 'Saving…' : `${data.nodes.length} ${data.nodes.length === 1 ? 'item' : 'items'}`}</span></div>
+
+          {addingMinistry && isAdmin && <AddMinistryForm disabled={busy} onCancel={() => setAddingMinistry(false)} onSubmit={addMinistry} />}
+
+          {data.nodes.length === 0 && !error ? (
+            <div className="structure-empty">
+              <div className="empty-illustration" aria-hidden="true"><span>⌘</span><i /><i /><i /></div>
+              <h3>Your structure starts here</h3>
+              <p>Add a ministry and build it out, or use a ready-made example.</p>
+              {isAdmin && <div className="empty-actions"><button className="primary-button" type="button" onClick={() => setAddingMinistry(true)} disabled={busy}>Add your first ministry <span aria-hidden="true">→</span></button><button className="secondary-button" type="button" onClick={() => void startExample()} disabled={busy}>{busy ? 'Creating example…' : 'Start with an example'}<span aria-hidden="true">→</span></button></div>}
+            </div>
+          ) : data.nodes.length > 0 ? (
+            <div className="tree-list">
+              {roots.map((node, index) => <TreeNode key={node.id} node={node} depth={0} siblings={roots} siblingIndex={index} nodes={data.nodes} childrenByParent={childrenByParent} tags={data.tags} isAdmin={isAdmin} busy={busy} expanded={expanded} onToggle={(id) => setExpanded((current) => toggleSet(current, id))} onRename={handleNodeRename} onTagChange={handleTagChange} onCreateChild={handleCreateChild} onAddSlots={handleAddSlots} onDelete={handleDeleteNode} onMove={handleMove} />)}
+            </div>
+          ) : null}
+        </section>
+      </div>
+    </section>
+  )
+}
+
+function TagsPanel({ tags, nodes, isAdmin, busy, tagName, setTagName, onAdd, onRename, onDelete }: {
+  tags: ChurchTag[]; nodes: MinistryNode[]; isAdmin: boolean; busy: boolean; tagName: string; setTagName: (name: string) => void
+  onAdd: (event: FormEvent<HTMLFormElement>) => void; onRename: (tag: ChurchTag, name: string) => Promise<boolean>; onDelete: (tag: ChurchTag) => Promise<boolean>
+}) {
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [editName, setEditName] = useState('')
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
+
+  return (
+    <section className="tags-panel">
+      <div className="panel-heading"><div><p className="eyebrow">VOLUNTEER SKILLS</p><h2>Tags</h2></div><span className="count-label">{tags.length}</span></div>
+      <p className="panel-description">Tags help identify who can fill each slot.</p>
+      {isAdmin && <form className="tag-add-form" onSubmit={onAdd}><label className="sr-only" htmlFor="new-tag">New tag name</label><input id="new-tag" value={tagName} onChange={(event) => setTagName(event.target.value)} placeholder="Add a tag…" maxLength={60} required disabled={busy} /><button type="submit" aria-label="Add tag" disabled={busy || !tagName.trim()}>+</button></form>}
+      {tags.length === 0 ? <p className="tags-empty">No tags yet.</p> : <ul className="tag-list">{tags.map((tag) => {
+        const slots = nodes.filter((node) => node.tag_id === tag.id).length
+        const isEditing = editingId === tag.id
+        const isConfirming = confirmDeleteId === tag.id
+        return <li key={tag.id} className="tag-row">
+          {isEditing && isAdmin ? <form className="tag-edit-form" onSubmit={(event) => { event.preventDefault(); void onRename(tag, editName.trim()).then((saved) => { if (saved) setEditingId(null) }) }}><input aria-label={`Rename ${tag.name}`} value={editName} onChange={(event) => setEditName(event.target.value)} maxLength={60} required autoFocus /><button type="submit" aria-label="Save tag name" disabled={busy}>✓</button><button type="button" aria-label="Cancel rename" onClick={() => setEditingId(null)}>×</button></form> : <><span className="tag-dot" /><span className="tag-name">{tag.name}</span><span className="tag-usage">{slots}</span>{isAdmin && <div className="tag-actions"><button type="button" aria-label={`Rename ${tag.name}`} title="Rename tag" onClick={() => { setEditingId(tag.id); setEditName(tag.name); setConfirmDeleteId(null) }} disabled={busy}>✎</button><button type="button" aria-label={`Delete ${tag.name}`} title="Delete tag" onClick={() => { setConfirmDeleteId(tag.id); setEditingId(null) }} disabled={busy}>×</button></div>}</>}
+          {isConfirming && isAdmin && <div className="confirm-inline"><p>Delete <strong>{tag.name}</strong>? Slots using it will lose their tag.</p><div><button type="button" className="danger-button" onClick={() => void onDelete(tag).then((deleted) => { if (deleted) setConfirmDeleteId(null) })} disabled={busy}>Delete tag</button><button type="button" className="cancel-button" onClick={() => setConfirmDeleteId(null)} disabled={busy}>Cancel</button></div></div>}
+        </li>
+      })}</ul>}
+      {isAdmin && <p className="tag-footnote">{tags.length === 1 ? '1 tag' : `${tags.length} tags`} in your church</p>}
+    </section>
+  )
+}
+
+function AddMinistryForm({ disabled, onCancel, onSubmit }: { disabled: boolean; onCancel: () => void; onSubmit: (name: string) => Promise<void> }) {
+  const [name, setName] = useState('')
+  return <form className="add-ministry-form" onSubmit={(event) => { event.preventDefault(); if (name.trim()) void onSubmit(name.trim()) }}><label htmlFor="new-ministry">Ministry name</label><input id="new-ministry" value={name} onChange={(event) => setName(event.target.value)} maxLength={100} placeholder="e.g. Worship Team" required autoFocus /><button className="primary-button" type="submit" disabled={disabled || !name.trim()}>Add ministry</button><button className="cancel-button" type="button" onClick={onCancel} disabled={disabled}>Cancel</button></form>
+}
+
+function TreeNode({ node, depth, siblings, siblingIndex, nodes, childrenByParent, tags, isAdmin, busy, expanded, onToggle, onRename, onTagChange, onCreateChild, onAddSlots, onDelete, onMove }: {
+  node: MinistryNode; depth: number; siblings: MinistryNode[]; siblingIndex: number; nodes: MinistryNode[]; childrenByParent: Map<string, MinistryNode[]>; tags: ChurchTag[]; isAdmin: boolean; busy: boolean; expanded: Set<string>; onToggle: (id: string) => void
+  onRename: (node: MinistryNode, name: string) => Promise<boolean>; onTagChange: (node: MinistryNode, tagId: string | null) => Promise<boolean>; onCreateChild: (node: MinistryNode, name: string, tagId: string | null) => Promise<boolean>; onAddSlots: (node: MinistryNode, baseName: string, count: number, tagId: string) => Promise<boolean>; onDelete: (node: MinistryNode) => Promise<boolean>; onMove: (first: MinistryNode, second: MinistryNode) => Promise<boolean>
+}) {
+  const children = childrenByParent.get(node.id) ?? []
+  const isSlot = node.tag_id !== null
+  const isExpanded = expanded.has(node.id)
+  const [editing, setEditing] = useState(false)
+  const [editName, setEditName] = useState(node.name)
+  const [addingChild, setAddingChild] = useState(false)
+  const [addingSlots, setAddingSlots] = useState(false)
+  const [converting, setConverting] = useState(false)
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const subtreeCount = countSubtree(node.id, nodes)
+
+  async function saveRename(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const nextName = editName.trim()
+    if (!nextName || nextName === node.name) { setEditing(false); return }
+    const saved = await onRename(node, nextName)
+    if (saved) setEditing(false)
+  }
+
+  return <div className="tree-branch">
+    <div className={`tree-row ${isSlot ? 'tree-slot' : 'tree-group'}`} style={{ '--tree-depth': depth } as React.CSSProperties}>
+      <button type="button" className={`tree-expander ${children.length ? '' : 'tree-expander-empty'}`} aria-label={`${isExpanded ? 'Collapse' : 'Expand'} ${node.name}`} aria-expanded={children.length ? isExpanded : undefined} onClick={() => children.length && onToggle(node.id)} disabled={!children.length}>
+        {children.length ? (isExpanded ? '⌄' : '›') : <span />}
+      </button>
+      {editing && isAdmin ? <form className="tree-rename-form" onSubmit={(event) => void saveRename(event)}><input aria-label={`Rename ${node.name}`} value={editName} onChange={(event) => setEditName(event.target.value)} maxLength={100} required autoFocus /><button type="submit" aria-label="Save node name" disabled={busy}>✓</button><button type="button" aria-label="Cancel rename" onClick={() => { setEditing(false); setEditName(node.name) }}>×</button></form> : <><span className="tree-name">{node.name}</span>{depth === 0 && <span className="ministry-pill">MINISTRY</span>}</>}
+      {isSlot ? <><span className="slot-chip">{tags.find((tag) => tag.id === node.tag_id)?.name ?? 'Tag unavailable'}</span>{isAdmin && <select className="node-tag-select" aria-label={`Change ${node.name} tag`} value={node.tag_id ?? ''} disabled={busy} onChange={(event) => void onTagChange(node, event.target.value || null)}><option value="">Clear tag</option>{tags.map((tag) => <option key={tag.id} value={tag.id}>{tag.name}</option>)}</select>}</> : <span className="group-label">GROUP</span>}
+      {isAdmin && <div className="node-actions">
+        {!editing && <button type="button" title="Rename" aria-label={`Rename ${node.name}`} onClick={() => { setEditName(node.name); setEditing(true) }} disabled={busy}>✎</button>}
+        {!isSlot && <button type="button" title="Add child" aria-label={`Add child to ${node.name}`} onClick={() => { setAddingChild((open) => !open); setAddingSlots(false) }} disabled={busy}>＋</button>}
+        {!isSlot && <button type="button" title="Add slots" aria-label={`Add slots to ${node.name}`} onClick={() => { setAddingSlots((open) => !open); setAddingChild(false) }} disabled={busy}>▤</button>}
+        {!isSlot && children.length === 0 && tags.length > 0 && <button type="button" title="Make this a slot" aria-label={`Make ${node.name} a slot`} onClick={() => setConverting((open) => !open)} disabled={busy}>◇</button>}
+        <button type="button" title="Move up" aria-label={`Move ${node.name} up`} onClick={() => void onMove(siblings[siblingIndex - 1], node)} disabled={busy || siblingIndex === 0}>↑</button>
+        <button type="button" title="Move down" aria-label={`Move ${node.name} down`} onClick={() => void onMove(node, siblings[siblingIndex + 1])} disabled={busy || siblingIndex === siblings.length - 1}>↓</button>
+        <button type="button" title="Delete" aria-label={`Delete ${node.name}`} onClick={() => { setConfirmDelete((open) => !open); setAddingChild(false); setAddingSlots(false) }} disabled={busy}>×</button>
+      </div>}
+    </div>
+
+    {converting && isAdmin && <div className="tree-inline-form"><label htmlFor={`convert-${node.id}`}>Choose a tag to make this a slot</label><select id={`convert-${node.id}`} defaultValue="" disabled={busy} onChange={(event) => { if (event.target.value) void onTagChange(node, event.target.value).then((saved) => { if (saved) setConverting(false) }) }}><option value="" disabled>Choose a tag…</option>{tags.map((tag) => <option key={tag.id} value={tag.id}>{tag.name}</option>)}</select><button className="cancel-button" type="button" onClick={() => setConverting(false)}>Cancel</button></div>}
+    {addingChild && isAdmin && <AddChildForm node={node} tags={tags} disabled={busy} onCancel={() => setAddingChild(false)} onSubmit={onCreateChild} />}
+    {addingSlots && isAdmin && <AddSlotsForm node={node} tags={tags} disabled={busy} onCancel={() => setAddingSlots(false)} onSubmit={onAddSlots} />}
+    {confirmDelete && isAdmin && <div className="tree-confirm"><span>Delete <strong>{node.name}</strong> and everything under it? <strong>{subtreeCount} {subtreeCount === 1 ? 'node' : 'nodes'}</strong> will be deleted.</span><button type="button" className="danger-button" onClick={() => void onDelete(node).then((deleted) => { if (deleted) setConfirmDelete(false) })} disabled={busy}>Delete {subtreeCount}</button><button type="button" className="cancel-button" onClick={() => setConfirmDelete(false)} disabled={busy}>Cancel</button></div>}
+    {children.length > 0 && isExpanded && <div className="tree-children">{children.map((child, index) => <TreeNode key={child.id} node={child} depth={depth + 1} siblings={children} siblingIndex={index} nodes={nodes} childrenByParent={childrenByParent} tags={tags} isAdmin={isAdmin} busy={busy} expanded={expanded} onToggle={onToggle} onRename={onRename} onTagChange={onTagChange} onCreateChild={onCreateChild} onAddSlots={onAddSlots} onDelete={onDelete} onMove={onMove} />)}</div>}
+  </div>
+}
+
+function AddChildForm({ node, tags, disabled, onCancel, onSubmit }: { node: MinistryNode; tags: ChurchTag[]; disabled: boolean; onCancel: () => void; onSubmit: (parent: MinistryNode, name: string, tagId: string | null) => Promise<boolean> }) {
+  const [name, setName] = useState('')
+  const [tagId, setTagId] = useState('')
+  return <form className="tree-inline-form add-child-form" onSubmit={(event) => { event.preventDefault(); if (name.trim()) void onSubmit(node, name.trim(), tagId || null).then((created) => { if (created) onCancel() }) }}>
+    <label>New child</label><input aria-label="Child name" value={name} onChange={(event) => setName(event.target.value)} placeholder="Name" maxLength={100} required autoFocus />
+    <label>Kind</label><select aria-label="Child kind" value={tagId} onChange={(event) => setTagId(event.target.value)}><option value="">Group (no tag)</option>{tags.map((tag) => <option key={tag.id} value={tag.id}>Slot · {tag.name}</option>)}</select>
+    <button className="primary-button" type="submit" disabled={disabled || !name.trim()}>Add child</button><button className="cancel-button" type="button" onClick={onCancel}>Cancel</button>
+  </form>
+}
+
+function AddSlotsForm({ node, tags, disabled, onCancel, onSubmit }: { node: MinistryNode; tags: ChurchTag[]; disabled: boolean; onCancel: () => void; onSubmit: (node: MinistryNode, baseName: string, count: number, tagId: string) => Promise<boolean> }) {
+  const [baseName, setBaseName] = useState('')
+  const [count, setCount] = useState(1)
+  const [tagId, setTagId] = useState('')
+  return <form className="tree-inline-form add-slots-form" onSubmit={(event) => { event.preventDefault(); if (baseName.trim() && tagId) void onSubmit(node, baseName.trim(), count, tagId).then((created) => { if (created) onCancel() }) }}>
+    <label>Base name</label><input aria-label="Slot base name" value={baseName} onChange={(event) => setBaseName(event.target.value)} placeholder="e.g. Backup" maxLength={80} required autoFocus />
+    <label>Count</label><input aria-label="Number of slots" type="number" min={1} max={50} value={count} onChange={(event) => setCount(Math.max(1, Math.min(50, Number(event.target.value))))} required />
+    <label>Tag</label><select aria-label="Slot tag" value={tagId} onChange={(event) => setTagId(event.target.value)} required><option value="" disabled>Choose a tag…</option>{tags.map((tag) => <option key={tag.id} value={tag.id}>{tag.name}</option>)}</select>
+    <button className="primary-button" type="submit" disabled={disabled || !baseName.trim() || !tagId}>Add slots</button><button className="cancel-button" type="button" onClick={onCancel}>Cancel</button>
+  </form>
+}
+
+function countSubtree(rootId: string, nodes: MinistryNode[]) {
+  const childrenByParent = new Map<string, string[]>()
+  for (const node of nodes) {
+    if (!node.parent_id) continue
+    const children = childrenByParent.get(node.parent_id) ?? []
+    children.push(node.id)
+    childrenByParent.set(node.parent_id, children)
+  }
+  const count = (id: string): number => 1 + (childrenByParent.get(id) ?? []).reduce((total, childId) => total + count(childId), 0)
+  return count(rootId)
+}
+
+function toggleSet(current: Set<string>, id: string) {
+  const next = new Set(current)
+  if (next.has(id)) next.delete(id)
+  else next.add(id)
+  return next
+}
+
+function bySort(first: MinistryNode, second: MinistryNode) {
+  return first.sort_order - second.sort_order || first.name.localeCompare(second.name)
+}

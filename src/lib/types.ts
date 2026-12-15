@@ -23,6 +23,34 @@ export type AppMembership = {
   church: Church
 }
 
+export type ChurchTag = {
+  id: string
+  church_id: string
+  name: string
+}
+
+export type MinistryNode = {
+  id: string
+  church_id: string
+  parent_id: string | null
+  name: string
+  tag_id: string | null
+  sort_order: number
+}
+
+export type StructureData = {
+  tags: ChurchTag[]
+  nodes: MinistryNode[]
+}
+
+export type NewMinistryNode = {
+  church_id: string
+  parent_id: string | null
+  name: string
+  tag_id: string | null
+  sort_order: number
+}
+
 export type AuthContextValue = {
   user: User | null
   membership: Membership | null
