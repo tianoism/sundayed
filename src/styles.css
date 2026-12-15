@@ -87,3 +87,80 @@ button:disabled { cursor: not-allowed; opacity: .56; }
   .topbar-note { font-size: 10px; }
   .form-panel { padding-right: 21px; padding-left: 21px; }
 }
+
+/* Church onboarding and signed-in app shell. */
+.onboarding-page { min-height: 100vh; }
+.onboarding-topbar { width: min(1180px, 100% - 64px); margin: 0 auto; }
+.onboarding-account { display: flex; align-items: center; gap: 12px; color: #7a857d; font-size: 12px; }
+.onboarding-wrap { width: min(960px, 100%); margin: 18px auto 60px; }
+.onboarding-intro { margin: 0 0 30px; }
+.onboarding-intro .eyebrow { margin-bottom: 15px; }
+.onboarding-intro h1 { margin: 0; color: #294837; font-family: 'Playfair Display', Georgia, serif; font-size: clamp(40px, 5vw, 54px); font-weight: 500; letter-spacing: -1.2px; line-height: 1.1; }
+.onboarding-intro h1 em { color: #64816c; }
+.onboarding-intro > p:last-child { margin: 13px 0 0; color: var(--muted); font-size: 14px; }
+.onboarding-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+.onboarding-card { padding: 27px 30px 30px; border: 1px solid #e5e9e2; border-radius: 8px; background: white; box-shadow: 0 12px 34px #344c3709; }
+.option-number { display: grid; place-items: center; width: 31px; height: 31px; border-radius: 50%; background: #e9efe5; color: #57715f; font-family: 'Playfair Display', Georgia, serif; font-size: 12px; }
+.onboarding-card h2 { margin: 18px 0 0; color: var(--ink); font-family: 'Playfair Display', Georgia, serif; font-size: 24px; font-weight: 500; }
+.onboarding-card > p { min-height: 18px; margin: 8px 0 0; color: var(--muted); font-size: 13px; }
+.onboarding-card .auth-form { margin-top: 25px; }
+.onboarding-card .auth-form input { margin-bottom: 16px; }
+.invite-button { margin-top: 5px; border-color: #dce3dc; background: #f9faf8; color: #385643; }
+.invite-button:hover:not(:disabled) { background: #eef3ed; }
+.onboarding-error { margin: 0 0 17px; }
+.centered-button { justify-content: space-between; width: 100%; }
+.text-link { display: inline-block; margin-top: 8px; color: #315b43; font-size: 13px; font-weight: 700; text-decoration: none; }
+.text-link:hover { text-decoration: underline; }
+
+.app-shell { position: relative; min-height: 100vh; background: #f5f6f2; }
+.shell-topbar { position: relative; z-index: 5; display: flex; align-items: center; gap: 38px; min-height: 76px; padding: 0 clamp(20px, 4vw, 58px); border-bottom: 1px solid #e4e8e1; background: #fff; }
+.shell-church { display: flex; align-items: center; gap: 9px; min-width: 0; color: #45584a; font-size: 13px; font-weight: 600; }
+.church-dot { width: 7px; height: 7px; flex: 0 0 auto; border-radius: 50%; background: #a57848; }
+.account-tools { display: flex; align-items: center; gap: 13px; margin-left: auto; }
+.account-email { max-width: 240px; overflow: hidden; color: #7a857d; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.role-badge { padding: 5px 9px; border: 1px solid #dce7dc; border-radius: 30px; background: #f3f8f2; color: #42654d; font-size: 10px; font-weight: 700; }
+.role-admin { border-color: #e9dfcd; background: #faf6ee; color: #84673b; }
+.logout-button { padding: 8px 12px; border: 1px solid #e2e7e0; border-radius: 5px; background: white; color: #536357; cursor: pointer; font-size: 11px; font-weight: 600; }
+.logout-button:hover:not(:disabled) { background: #f5f7f3; }
+.menu-toggle { display: none; }
+.shell-body { display: grid; grid-template-columns: 226px minmax(0, 1fr); max-width: 1500px; min-height: calc(100vh - 76px); margin: 0 auto; }
+.sidebar { position: relative; display: flex; flex-direction: column; min-height: 100%; padding: 32px 18px 24px; border-right: 1px solid #e4e8e1; background: #f8f9f6; }
+.sidebar-label { margin: 0 0 13px 11px; color: #9aa29b; font-size: 9px; font-weight: 700; letter-spacing: 1.4px; }
+.sidebar nav { display: grid; gap: 4px; }
+.nav-link { display: flex; align-items: center; gap: 12px; min-height: 43px; padding: 0 12px; border-radius: 5px; color: #69766c; font-size: 12px; font-weight: 500; text-decoration: none; transition: background .15s, color .15s; }
+.nav-link:hover { background: #edf1eb; color: #2c4c38; }
+.nav-active { background: #e9efe5; color: #294837; font-weight: 700; }
+.nav-icon { display: grid; place-items: center; width: 19px; color: #78907b; font-size: 17px; }
+.sidebar-bottom { display: flex; align-items: center; gap: 11px; margin: auto 8px 0; padding: 16px 0 0; border-top: 1px solid #e5e9e3; color: #89958b; font-family: 'Playfair Display', Georgia, serif; font-size: 13px; line-height: 1.4; }
+.sidebar-spark { color: #a57848; font-size: 21px; }
+.shell-content { min-width: 0; padding: clamp(24px, 4vw, 54px); }
+.placeholder-card { min-height: 270px; padding: clamp(25px, 4vw, 43px); border: 1px solid #e6eae3; border-radius: 8px; background: white; box-shadow: 0 12px 34px #344c3708; }
+.placeholder-card .eyebrow { margin-bottom: 17px; }
+.placeholder-card h1 { margin: 0; color: #294837; font-family: 'Playfair Display', Georgia, serif; font-size: clamp(34px, 4vw, 44px); font-weight: 500; }
+.placeholder-card > p:last-child { margin: 13px 0 0; color: #88938a; font-size: 13px; }
+.shell-error { position: relative; z-index: 10; max-width: 640px; margin: 12px auto -1px; }
+
+@media (max-width: 760px) {
+  .onboarding-wrap { margin: 10px auto 35px; }
+  .onboarding-topbar { width: calc(100% - 32px); }
+  .onboarding-account { gap: 8px; font-size: 10px; }
+  .onboarding-account > span { max-width: 49vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .onboarding-intro { margin-bottom: 22px; }
+  .onboarding-options { grid-template-columns: 1fr; gap: 13px; }
+  .onboarding-card { padding: 22px; }
+  .shell-topbar { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 0 14px; min-height: 108px; padding: 13px 16px 11px; }
+  .shell-topbar > .brand { font-size: 17px; }
+  .shell-church { grid-column: 2; grid-row: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+  .account-tools { grid-column: 1 / 3; grid-row: 2; gap: 8px; margin: 10px 0 0; }
+  .account-email { max-width: min(42vw, 220px); font-size: 11px; }
+  .logout-button { padding: 7px 9px; }
+  .menu-toggle { display: grid; place-items: center; grid-column: 3; grid-row: 1; width: 38px; height: 38px; border: 1px solid #e1e7df; border-radius: 5px; background: white; color: #385643; cursor: pointer; font-size: 18px; }
+  .shell-body { display: block; min-height: calc(100vh - 108px); }
+  .sidebar { position: absolute; z-index: 4; top: 108px; right: 0; left: 0; display: none; min-height: auto; padding: 18px 16px; border: 1px solid #e4e8e1; border-top: 0; box-shadow: 0 15px 24px #344c3715; }
+  .sidebar-open { display: block; }
+  .sidebar-label, .sidebar-bottom { display: none; }
+  .sidebar nav { gap: 3px; }
+  .nav-link { min-height: 41px; }
+  .shell-content { padding: 19px 16px 32px; }
+  .shell-error { margin: 9px 12px 0; }
+}

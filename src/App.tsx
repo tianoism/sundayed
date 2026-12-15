@@ -1,90 +1,85 @@
-import { useEffect, useState, type FormEvent } from 'react'
-import { Link, Navigate, Route, Routes, useNavigate } from 'react-router-dom'
-import type { Session } from '@supabase/supabase-js'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { Link, Navigate, Outlet, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom'
+import { acceptInvite, createChurch, signIn, signOut, signUp } from './lib/api'
+import { errorMessage, useAuth } from './lib/AuthContext'
 import { supabase } from './supabase'
 
 function App() {
-  const [session, setSession] = useState<Session | null>(null)
-  const [loading, setLoading] = useState(true)
-  const configured = Boolean(supabase)
+  const { authLoading, user } = useAuth()
 
-  useEffect(() => {
-    if (!supabase) {
-      setLoading(false)
-      return
-    }
+  if (authLoading) return <main className="center-screen"><p className="muted">Loading Sundayed…</p></main>
 
-    let active = true
-    supabase.auth.getSession().then(({ data }) => {
-      if (active) {
-        setSession(data.session)
-        setLoading(false)
-      }
-    })
-
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
-      setSession(nextSession)
-      setLoading(false)
-    })
-
-    return () => {
-      active = false
-      listener.subscription.unsubscribe()
-    }
-  }, [])
-
-  if (loading) {
-    return <main className="center-screen"><p className="muted">Loading Sundayed…</p></main>
+  // Keep the invite destination through email confirmation, which returns to the configured site URL.
+  if (user) {
+    const pendingInvite = takePendingInviteReturn()
+    if (pendingInvite) return <Navigate to={pendingInvite} replace />
   }
 
   return (
+    <Routes>
+      <Route element={<PublicFrame />}>
+        <Route path="/login" element={<AuthPage mode="login" enabled={Boolean(supabase)} />} />
+        <Route path="/signup" element={<AuthPage mode="signup" enabled={Boolean(supabase)} />} />
+        <Route path="/join/:token" element={<JoinPage />} />
+      </Route>
+      <Route path="/" element={<MemberArea />}>
+        <Route index element={<Navigate to="/schedule" replace />} />
+        <Route path="schedule" element={<ComingSoon title="Schedule" />} />
+        <Route path="volunteers" element={<ComingSoon title="Volunteers" />} />
+        <Route path="structure" element={<ComingSoon title="Structure" />} />
+        <Route path="team" element={<ComingSoon title="Team" />} />
+      </Route>
+      <Route path="*" element={<Navigate to={user ? '/' : '/login'} replace />} />
+    </Routes>
+  )
+}
+
+function PublicFrame() {
+  return (
     <main className="page-shell">
       <header className="topbar">
-        <Link className="brand" to={session ? '/' : '/login'} aria-label="Sundayed home">
-          <span className="brand-mark" aria-hidden="true">s</span>
-          <span>sundayed</span>
+        <Link className="brand" to="/login" aria-label="Sundayed home">
+          <span className="brand-mark" aria-hidden="true">s</span><span>sundayed</span>
         </Link>
         <span className="topbar-note">A little more in sync</span>
       </header>
-
-      {!configured && <div className="setup-alert" role="alert">Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to your environment, then restart the app.</div>}
-
-      <Routes>
-        <Route path="/login" element={session ? <Navigate to="/" replace /> : <AuthPage mode="login" enabled={configured} />} />
-        <Route path="/signup" element={session ? <Navigate to="/" replace /> : <AuthPage mode="signup" enabled={configured} />} />
-        <Route path="/" element={session ? <HomePage email={session.user.email ?? 'No email on account'} /> : <Navigate to="/login" replace />} />
-        <Route path="*" element={<Navigate to={session ? '/' : '/login'} replace />} />
-      </Routes>
+      {!supabase && <div className="setup-alert" role="alert">Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to your environment, then restart the app.</div>}
+      <Outlet />
     </main>
   )
 }
 
 function AuthPage({ mode, enabled }: { mode: 'login' | 'signup'; enabled: boolean }) {
+  const { user } = useAuth()
+  const location = useLocation()
+  const navigate = useNavigate()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const isSignup = mode === 'signup'
+  const returnTo = getReturnPath(location.state) ?? '/'
+
+  if (user) return <Navigate to={returnTo} replace />
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setError('')
     setNotice('')
-    if (!supabase) return
-
     setSubmitting(true)
-    const result = isSignup
-      ? await supabase.auth.signUp({ email, password })
-      : await supabase.auth.signInWithPassword({ email, password })
-    setSubmitting(false)
-
-    if (result.error) {
-      setError(result.error.message)
-      return
-    }
-    if (isSignup && !result.data.session) {
-      setNotice('Check your email to confirm your account, then come back to log in.')
+    try {
+      if (isSignup && returnTo.startsWith('/join/')) savePendingInviteReturn(returnTo)
+      const result = isSignup ? await signUp(email, password) : await signIn(email, password)
+      if (isSignup && !result.session) {
+        setNotice('Check your email to confirm your account, then come back to sign in.')
+      } else {
+        navigate(returnTo, { replace: true })
+      }
+    } catch (submitError) {
+      setError(errorMessage(submitError))
+    } finally {
+      setSubmitting(false)
     }
   }
 
@@ -109,26 +104,20 @@ function AuthPage({ mode, enabled }: { mode: 'login' | 'signup'; enabled: boolea
           <h2>{isSignup ? 'Create your account' : 'Welcome back'}</h2>
           <p>{isSignup ? 'Start with your email and a password.' : 'Sign in to pick up where you left off.'}</p>
         </div>
-
         <form className="auth-form" onSubmit={handleSubmit}>
           <label htmlFor={`${mode}-email`}>Email address</label>
           <input id={`${mode}-email`} type="email" autoComplete="email" placeholder="you@example.com" value={email} onChange={(event) => setEmail(event.target.value)} required />
-
           <label htmlFor={`${mode}-password`}>Password</label>
           <input id={`${mode}-password`} type="password" autoComplete={isSignup ? 'new-password' : 'current-password'} placeholder="At least 6 characters" minLength={6} value={password} onChange={(event) => setPassword(event.target.value)} required />
-
           {error && <p className="message error" role="alert">{error}</p>}
           {notice && <p className="message success" role="status">{notice}</p>}
-
           <button className="primary-button" type="submit" disabled={!enabled || submitting}>
-            {submitting ? 'Please wait…' : isSignup ? 'Create account' : 'Sign in'}
-            <span aria-hidden="true">→</span>
+            {submitting ? 'Please wait…' : isSignup ? 'Create account' : 'Sign in'}<span aria-hidden="true">→</span>
           </button>
         </form>
-
         <p className="switch-mode">
           {isSignup ? 'Already have an account?' : 'New to Sundayed?'}{' '}
-          <Link to={isSignup ? '/login' : '/signup'}>{isSignup ? 'Sign in' : 'Create an account'}</Link>
+          <Link to={isSignup ? '/login' : '/signup'} state={location.state}>{isSignup ? 'Sign in' : 'Create an account'}</Link>
         </p>
         <div className="privacy-note"><span aria-hidden="true">✳</span> A quieter corner of the internet, just for your community.</div>
       </div>
@@ -136,35 +125,257 @@ function AuthPage({ mode, enabled }: { mode: 'login' | 'signup'; enabled: boolea
   )
 }
 
-function HomePage({ email }: { email: string }) {
-  const navigate = useNavigate()
-  const [error, setError] = useState('')
-  const [submitting, setSubmitting] = useState(false)
+function MemberArea() {
+  const { user, membership, church, role, membershipLoading, membershipError, refreshMembership } = useAuth()
+  const location = useLocation()
 
-  async function logOut() {
-    if (!supabase) return
-    setSubmitting(true)
-    const { error: signOutError } = await supabase.auth.signOut()
-    setSubmitting(false)
-    if (signOutError) {
-      setError(signOutError.message)
+  if (!user) return <Navigate to="/login" state={{ returnTo: location.pathname }} replace />
+  if (membershipLoading) return <main className="center-screen"><p className="muted">Loading your church…</p></main>
+  if (membershipError) {
+    return <main className="page-shell"><section className="home-card">
+      <div className="home-icon" aria-hidden="true">✳</div>
+      <p className="eyebrow">YOUR CHURCH</p><h1>We couldn’t load your church.</h1>
+      <p className="message error" role="alert">{membershipError}</p>
+      <button className="primary-button centered-button" type="button" onClick={() => void refreshMembership().catch(() => {})}>Try again</button>
+    </section></main>
+  }
+  if (!membership || !church || !role) return <Onboarding />
+
+  return <AppShell churchName={church.name} email={user.email ?? membership.email} role={role}><Outlet /></AppShell>
+}
+
+function Onboarding() {
+  const { user, refreshMembership } = useAuth()
+  const navigate = useNavigate()
+  const [churchName, setChurchName] = useState('')
+  const [inviteText, setInviteText] = useState('')
+  const [pending, setPending] = useState<'church' | 'invite' | null>(null)
+  const [signingOut, setSigningOut] = useState(false)
+  const [error, setError] = useState('')
+
+  async function leaveOnboarding() {
+    setSigningOut(true)
+    setError('')
+    try {
+      await signOut()
+      navigate('/login', { replace: true })
+    } catch (signOutError) {
+      setError(errorMessage(signOutError))
+    } finally {
+      setSigningOut(false)
+    }
+  }
+
+  async function setupChurch(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setError('')
+    setPending('church')
+    try {
+      await createChurch(churchName.trim())
+      const result = await refreshMembership()
+      if (!result) throw new Error('The church was created, but its membership is not available yet. Please try again.')
+      navigate('/schedule', { replace: true })
+    } catch (submitError) {
+      setError(errorMessage(submitError))
+    } finally {
+      setPending(null)
+    }
+  }
+
+  async function joinWithInvite(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setError('')
+    const token = extractUuid(inviteText)
+    if (!token) {
+      setError('Paste an invite link or a valid invite token.')
       return
     }
-    navigate('/login', { replace: true })
+    setPending('invite')
+    try {
+      await acceptInvite(token)
+      const result = await refreshMembership()
+      if (!result) throw new Error('The invite was accepted, but your membership is not available yet. Please try again.')
+      navigate('/schedule', { replace: true })
+    } catch (submitError) {
+      setError(errorMessage(submitError))
+    } finally {
+      setPending(null)
+    }
   }
 
   return (
-    <section className="home-card">
+    <main className="onboarding-page">
+      <header className="topbar onboarding-topbar">
+        <Link className="brand" to="/" aria-label="Sundayed home"><span className="brand-mark" aria-hidden="true">s</span><span>sundayed</span></Link>
+        <div className="onboarding-account"><span>{user?.email}</span><button className="logout-button" type="button" onClick={leaveOnboarding} disabled={signingOut}>{signingOut ? 'Logging out…' : 'Log out'}</button></div>
+      </header>
+      <div className="onboarding-wrap">
+      <div className="onboarding-intro">
+        <p className="eyebrow"><span className="eyebrow-dot" /> GETTING STARTED</p>
+        <h1>Let’s find your<br /><em>church home.</em></h1>
+        <p>Set up a new church or join your community with an invite.</p>
+      </div>
+      {error && <p className="message error onboarding-error" role="alert">{error}</p>}
+      <div className="onboarding-options">
+        <section className="onboarding-card">
+          <div className="option-number">01</div>
+          <h2>Set up your church</h2>
+          <p>Create a home for your church community.</p>
+          <form className="auth-form" onSubmit={setupChurch}>
+            <label htmlFor="church-name">Church name</label>
+            <input id="church-name" type="text" placeholder="e.g. Grace Community Church" value={churchName} onChange={(event) => setChurchName(event.target.value)} maxLength={120} required />
+            <button className="primary-button" type="submit" disabled={pending !== null}>
+              {pending === 'church' ? 'Setting up…' : 'Set up your church'}<span aria-hidden="true">→</span>
+            </button>
+          </form>
+        </section>
+        <section className="onboarding-card">
+          <div className="option-number">02</div>
+          <h2>I have an invite</h2>
+          <p>Paste the invite link or its token to join.</p>
+          <form className="auth-form" onSubmit={joinWithInvite}>
+            <label htmlFor="invite-link">Invite link or token</label>
+            <input id="invite-link" type="text" placeholder="Paste invite link or token" value={inviteText} onChange={(event) => setInviteText(event.target.value)} required />
+            <button className="secondary-button invite-button" type="submit" disabled={pending !== null}>
+              {pending === 'invite' ? 'Joining…' : 'Join with invite'}<span aria-hidden="true">→</span>
+            </button>
+          </form>
+        </section>
+      </div>
+      </div>
+    </main>
+  )
+}
+
+function JoinPage() {
+  const { token = '' } = useParams()
+  const { user, refreshMembership } = useAuth()
+  const location = useLocation()
+  const navigate = useNavigate()
+  const attempted = useRef(false)
+  const [status, setStatus] = useState<'loading' | 'success' | 'error'>('loading')
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    if (!user || attempted.current) return
+    attempted.current = true
+    takePendingInviteReturn()
+    const inviteToken = extractUuid(token)
+    if (!inviteToken) {
+      setError('This invite link does not contain a valid token.')
+      setStatus('error')
+      return
+    }
+
+    acceptInvite(inviteToken)
+      .then(async () => {
+        await refreshMembership()
+        setStatus('success')
+      })
+      .catch((acceptError: unknown) => {
+        setError(errorMessage(acceptError))
+        setStatus('error')
+      })
+  }, [user, token, refreshMembership])
+
+  if (!user) return <Navigate to="/login" state={{ returnTo: location.pathname }} replace />
+
+  return (
+    <section className="home-card join-card">
       <div className="home-icon" aria-hidden="true">✳</div>
-      <p className="eyebrow">YOU’RE SIGNED IN</p>
-      <h1>Good to see you.</h1>
-      <p className="home-email">{email}</p>
-      {error && <p className="message error" role="alert">{error}</p>}
-      <button className="secondary-button" type="button" onClick={logOut} disabled={submitting}>
-        {submitting ? 'Signing out…' : 'Log out'}
-      </button>
+      {status === 'loading' && <><p className="eyebrow">JOINING YOUR COMMUNITY</p><h1>One moment…</h1><p className="home-email">We’re checking your invite.</p></>}
+      {status === 'success' && <><p className="eyebrow">INVITE ACCEPTED</p><h1>Welcome in.</h1><p className="home-email">You’ve joined your church community.</p><button className="primary-button centered-button" onClick={() => navigate('/schedule', { replace: true })}>Go to your church<span aria-hidden="true">→</span></button></>}
+      {status === 'error' && <><p className="eyebrow">INVITE NOT ACCEPTED</p><h1>We couldn’t join you.</h1><p className="message error" role="alert">{error}</p><Link className="text-link" to="/">Back to onboarding</Link></>}
     </section>
   )
+}
+
+function AppShell({ children, churchName, email, role }: { children: React.ReactNode; churchName: string; email: string; role: 'admin' | 'leader' }) {
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [error, setError] = useState('')
+  const [signingOut, setSigningOut] = useState(false)
+  const navigate = useNavigate()
+  const location = useLocation()
+
+  async function handleSignOut() {
+    setError('')
+    setSigningOut(true)
+    try {
+      await signOut()
+      navigate('/login', { replace: true })
+    } catch (signOutError) {
+      setError(errorMessage(signOutError))
+    } finally {
+      setSigningOut(false)
+    }
+  }
+
+  const navItems = [
+    { to: '/schedule', label: 'Schedule', icon: '◷' },
+    { to: '/volunteers', label: 'Volunteers', icon: '♧' },
+    { to: '/structure', label: 'Structure', icon: '⌘' },
+    { to: '/team', label: 'Team', icon: '♙' },
+  ]
+
+  return (
+    <div className="app-shell">
+      <header className="shell-topbar">
+        <Link className="brand" to="/schedule" aria-label="Sundayed Schedule"><span className="brand-mark" aria-hidden="true">s</span><span>sundayed</span></Link>
+        <div className="shell-church"><span className="church-dot" />{churchName}</div>
+        <div className="account-tools">
+          <span className="account-email">{email}</span>
+          <span className={`role-badge role-${role}`}>{role === 'admin' ? 'Admin' : 'Leader'}</span>
+          <button className="logout-button" type="button" onClick={handleSignOut} disabled={signingOut}>{signingOut ? 'Logging out…' : 'Log out'}</button>
+        </div>
+        <button className="menu-toggle" type="button" aria-label="Toggle navigation" aria-expanded={menuOpen} onClick={() => setMenuOpen((open) => !open)}>{menuOpen ? '×' : '☰'}</button>
+      </header>
+      {error && <p className="message error shell-error" role="alert">{error}</p>}
+      <div className="shell-body">
+        <aside className={`sidebar ${menuOpen ? 'sidebar-open' : ''}`}>
+          <p className="sidebar-label">YOUR CHURCH</p>
+          <nav aria-label="Main navigation">
+            {navItems.map((item) => <Link key={item.to} className={`nav-link ${location.pathname === item.to ? 'nav-active' : ''}`} to={item.to} onClick={() => setMenuOpen(false)}><span className="nav-icon" aria-hidden="true">{item.icon}</span>{item.label}</Link>)}
+          </nav>
+          <div className="sidebar-bottom"><span className="sidebar-spark">✳</span><span>A little more<br />in sync.</span></div>
+        </aside>
+        <main className="shell-content">{children}</main>
+      </div>
+    </div>
+  )
+}
+
+function ComingSoon({ title }: { title: string }) {
+  return <section className="placeholder-card"><p className="eyebrow"><span className="eyebrow-dot" /> {title.toUpperCase()}</p><h1>{title}</h1><p>Coming soon</p></section>
+}
+
+function extractUuid(value: string) {
+  const match = value.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i)
+  return match?.[0] ?? null
+}
+
+function getReturnPath(state: unknown) {
+  if (!state || typeof state !== 'object' || !('returnTo' in state)) return null
+  const returnTo = (state as { returnTo?: unknown }).returnTo
+  return typeof returnTo === 'string' && returnTo.startsWith('/') ? returnTo : null
+}
+
+const inviteReturnStorageKey = 'sundayed:pending-invite-return'
+
+function savePendingInviteReturn(path: string) {
+  if (!extractUuid(path)) return
+  try { window.localStorage.setItem(inviteReturnStorageKey, path) } catch { /* Storage may be unavailable in private browsing. */ }
+}
+
+function takePendingInviteReturn() {
+  try {
+    const path = window.localStorage.getItem(inviteReturnStorageKey)
+    if (!path) return null
+    window.localStorage.removeItem(inviteReturnStorageKey)
+    const token = path.startsWith('/join/') ? extractUuid(path.slice('/join/'.length)) : null
+    return token ? `/join/${token}` : null
+  } catch {
+    return null
+  }
 }
 
 export default App
