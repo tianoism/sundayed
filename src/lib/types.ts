@@ -123,6 +123,44 @@ export type VolunteerImportSummary = {
   unknownTagsSkipped: string[]
 }
 
+export type ScheduleEvent = {
+  id: string
+  church_id: string
+  title: string
+  event_type: string
+  event_date: string
+  start_time: string | null
+  allow_overlap: boolean
+  notes: string | null
+  series_id: string | null
+}
+
+export type EventSlot = {
+  id: string
+  event_id: string
+  label: string
+  group_label: string | null
+  sort_order: number
+  tag_id: string | null
+  node_id: string | null
+}
+
+export type ScheduleRangeData = {
+  events: ScheduleEvent[]
+  slots: EventSlot[]
+  filledCounts: Record<string, number>
+}
+
+export type ScheduleEventInput = {
+  title: string
+  event_type: string
+  event_date: string
+  start_time: string | null
+  allow_overlap: boolean
+  notes: string | null
+  series_id: string | null
+}
+
 export type AuthContextValue = {
   user: User | null
   membership: Membership | null

@@ -5,6 +5,7 @@ import { errorMessage, useAuth } from './lib/AuthContext'
 import StructurePage from './components/StructurePage'
 import TeamPage from './components/TeamPage'
 import VolunteersPage from './components/VolunteersPage'
+import SchedulePage from './components/SchedulePage'
 import { supabase } from './supabase'
 
 function App() {
@@ -27,7 +28,7 @@ function App() {
       </Route>
       <Route path="/" element={<MemberArea />}>
         <Route index element={<Navigate to="/schedule" replace />} />
-        <Route path="schedule" element={<ComingSoon title="Schedule" />} />
+        <Route path="schedule" element={<SchedulePage />} />
         <Route path="volunteers" element={<VolunteersPage />} />
         <Route path="structure" element={<StructurePage />} />
         <Route path="team" element={<TeamPage />} />
@@ -345,10 +346,6 @@ function AppShell({ children, churchName, email, role }: { children: React.React
       </div>
     </div>
   )
-}
-
-function ComingSoon({ title }: { title: string }) {
-  return <section className="placeholder-card"><p className="eyebrow"><span className="eyebrow-dot" /> {title.toUpperCase()}</p><h1>{title}</h1><p>Coming soon</p></section>
 }
 
 function extractUuid(value: string) {

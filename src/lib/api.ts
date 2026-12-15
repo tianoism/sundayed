@@ -1,6 +1,6 @@
 import type { AuthChangeEvent, Session, User } from '@supabase/supabase-js'
 import { supabase } from '../supabase'
-import type { AppMembership, ChurchTag, MembershipMinistry, MembershipWithChurch, MinistryNode, NewMinistryNode, StructureData, TeamData, TeamInvite, TeamMember, Volunteer, VolunteerImportRow, VolunteerImportSummary, VolunteerInput, VolunteerTag, VolunteerWorkspace } from './types'
+import type { AppMembership, ChurchTag, EventSlot, MembershipMinistry, MembershipWithChurch, MinistryNode, NewMinistryNode, ScheduleEvent, ScheduleEventInput, ScheduleRangeData, StructureData, TeamData, TeamInvite, TeamMember, Volunteer, VolunteerImportRow, VolunteerImportSummary, VolunteerInput, VolunteerTag, VolunteerWorkspace } from './types'
 
 function client() {
   if (!supabase) throw new Error('Supabase is not configured. Add the required environment values and restart the app.')
@@ -562,4 +562,133 @@ export async function importVolunteerRows(churchId: string, rows: VolunteerImpor
   const summary = { created, duplicates, errors, tagsCreated, unknownTagsSkipped }
   await logStructureActivity(churchId, 'import', 'volunteers', churchId, summary)
   return summary
+}
+
+const eventSelect = 'id, church_id, title, event_type, event_date, start_time, allow_overlap, notes, series_id'
+const eventSlotSelect = 'id, event_id, label, group_label, sort_order, tag_id, node_id'
+
+export async function loadScheduleRange(churchId: string, fromDate: string, toDate: string): Promise<ScheduleRangeData> {
+  const events: ScheduleEvent[] = []
+  for (let offset = 0; ; offset += 1000) {
+    const { data, error } = await client().from('events').select(eventSelect).eq('church_id', churchId)
+      .gte('event_date', fromDate).lte('event_date', toDate)
+      .order('event_date').order('start_time').order('title')
+      .range(offset, offset + 999)
+    if (error) throw error
+    const page = (data ?? []) as ScheduleEvent[]
+    events.push(...page)
+    if (page.length < 1000) break
+  }
+
+  const slots: EventSlot[] = []
+  const filledSlots = new Map<string, Set<string>>()
+  const eventIds = events.map((event) => event.id)
+  for (let start = 0; start < eventIds.length; start += 200) {
+    const idBatch = eventIds.slice(start, start + 200)
+    for (let offset = 0; ; offset += 1000) {
+      const { data, error } = await client().from('event_slots').select(eventSlotSelect)
+        .in('event_id', idBatch).order('event_id').order('sort_order').order('id')
+        .range(offset, offset + 999)
+      if (error) throw error
+      const page = (data ?? []) as EventSlot[]
+      slots.push(...page)
+      if (page.length < 1000) break
+    }
+    for (let offset = 0; ; offset += 1000) {
+      const { data, error } = await client().from('assignments').select('event_id, slot_id, volunteer_id')
+        .in('event_id', idBatch).order('event_id').order('slot_id').order('volunteer_id')
+        .range(offset, offset + 999)
+      if (error) throw error
+      const page = (data ?? []) as { event_id: string; slot_id: string; volunteer_id: string }[]
+      for (const assignment of page) {
+        const set = filledSlots.get(assignment.event_id) ?? new Set<string>()
+        set.add(assignment.slot_id)
+        filledSlots.set(assignment.event_id, set)
+      }
+      if (page.length < 1000) break
+    }
+  }
+
+  return {
+    events,
+    slots,
+    filledCounts: Object.fromEntries([...filledSlots].map(([eventId, ids]) => [eventId, ids.size])),
+  }
+}
+
+export async function createScheduleEvent(input: ScheduleEventInput): Promise<string> {
+  const { data, error } = await client().rpc('create_event', {
+    p_title: input.title,
+    p_event_date: input.event_date,
+    p_start_time: input.start_time,
+    p_event_type: input.event_type,
+    p_allow_overlap: input.allow_overlap,
+    p_series_id: input.series_id,
+    p_notes: input.notes,
+  })
+  if (error) throw error
+  if (!data) throw new Error('The event was created, but no event ID was returned.')
+  return data as string
+}
+
+export async function updateScheduleEvent(churchId: string, event: ScheduleEvent, input: ScheduleEventInput) {
+  const { error } = await client().from('events').update({
+    title: input.title,
+    event_type: input.event_type,
+    event_date: input.event_date,
+    start_time: input.start_time,
+    allow_overlap: input.allow_overlap,
+    notes: input.notes,
+  }).eq('church_id', churchId).eq('id', event.id)
+  if (error) throw error
+  await logStructureActivity(churchId, 'edit', 'event', event.id, {
+    title_from: event.title,
+    title_to: input.title,
+    event_type_from: event.event_type,
+    event_type_to: input.event_type,
+    event_date_from: event.event_date,
+    event_date_to: input.event_date,
+    start_time_from: event.start_time,
+    start_time_to: input.start_time,
+    allow_overlap_from: event.allow_overlap,
+    allow_overlap_to: input.allow_overlap,
+    notes_changed: event.notes !== input.notes,
+  })
+}
+
+export async function loadScheduleSeries(churchId: string, seriesId: string): Promise<ScheduleEvent[]> {
+  const events: ScheduleEvent[] = []
+  for (let offset = 0; ; offset += 1000) {
+    const { data, error } = await client().from('events').select(eventSelect).eq('church_id', churchId).eq('series_id', seriesId)
+      .order('event_date').range(offset, offset + 999)
+    if (error) throw error
+    const page = (data ?? []) as ScheduleEvent[]
+    events.push(...page)
+    if (page.length < 1000) break
+  }
+  return events
+}
+
+export async function deleteScheduleEvent(churchId: string, event: ScheduleEvent) {
+  const { error } = await client().from('events').delete().eq('church_id', churchId).eq('id', event.id)
+  if (error) throw error
+  await logStructureActivity(churchId, 'delete', 'event', event.id, { title: event.title, event_date: event.event_date })
+}
+
+export async function deleteScheduleSeries(churchId: string, event: ScheduleEvent): Promise<number> {
+  if (!event.series_id) throw new Error('This event is not part of a recurring series.')
+  const series = await loadScheduleSeries(churchId, event.series_id)
+  const laterEvents = series.filter((item) => item.event_date >= event.event_date)
+  for (const item of laterEvents) {
+    const { error } = await client().from('events').delete().eq('church_id', churchId).eq('id', item.id)
+    if (error) throw error
+    await logStructureActivity(churchId, 'delete', 'event', item.id, { title: item.title, event_date: item.event_date, series_id: event.series_id })
+  }
+  if (laterEvents.length) {
+    await logStructureActivity(churchId, 'series_delete', 'event_series', event.series_id, {
+      from_date: event.event_date,
+      deleted_count: laterEvents.length,
+    })
+  }
+  return laterEvents.length
 }
