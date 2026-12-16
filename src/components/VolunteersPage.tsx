@@ -5,6 +5,8 @@ import { createTag, createVolunteer, deleteVolunteer, importVolunteerRows, loadV
 import { errorMessage, useAuth } from '../lib/AuthContext'
 import { useDialogAccessibility } from '../lib/useDialogAccessibility'
 import type { ChurchTag, Volunteer, VolunteerImportRow, VolunteerImportSummary, VolunteerInput, VolunteerWorkspace } from '../lib/types'
+import { formatName, hasDuplicateName, nameKey } from '../lib/formatName'
+import { duplicateNameMessage } from '../lib/nameErrors'
 
 const emptyWorkspace: VolunteerWorkspace = { volunteers: [], tags: [], volunteerTags: [] }
 type StatusFilter = 'active' | 'inactive' | 'all'
@@ -91,9 +93,11 @@ export default function VolunteersPage() {
   async function saveVolunteer(input: VolunteerInput) {
     if (!church) return false
     const current = editingVolunteer ?? null
+    const normalizedInput = { ...input, name: formatName(input.name) }
+    if (hasDuplicateName(normalizedInput.name, workspace.volunteers, current?.id)) return false
     const success = await withAction(async () => {
-      if (current) await updateVolunteer(church.id, current, input, tagIdsByVolunteer.get(current.id) ?? [])
-      else await createVolunteer(church.id, input)
+      if (current) await updateVolunteer(church.id, current, normalizedInput, tagIdsByVolunteer.get(current.id) ?? [])
+      else await createVolunteer(church.id, normalizedInput)
     })
     if (success) setEditingVolunteer(undefined)
     return success
@@ -101,10 +105,12 @@ export default function VolunteersPage() {
 
   async function addTagFromEditor(name: string): Promise<ChurchTag> {
     if (!church) throw new Error('Your church could not be loaded.')
+    const cleanName = formatName(name)
+    if (hasDuplicateName(cleanName, workspace.tags)) throw new Error(duplicateNameMessage('tag', cleanName))
     setBusy(true)
     setError('')
     try {
-      const tag = await createTag(church.id, name)
+      const tag = await createTag(church.id, cleanName)
       setWorkspace((current) => ({ ...current, tags: [...current.tags, tag].sort((a, b) => a.name.localeCompare(b.name)) }))
       return tag
     } catch (tagError) {
@@ -270,13 +276,13 @@ function VolunteerEditor({ volunteer, tags, tagIds, volunteers, isAdmin, busy, o
   const [newTagName, setNewTagName] = useState('')
   const [tagError, setTagError] = useState('')
   const [tagSaving, setTagSaving] = useState(false)
-  const lowerName = name.trim().toLocaleLowerCase()
-  const duplicate = Boolean(lowerName && volunteers.some((item) => item.id !== volunteer?.id && item.name.trim().toLocaleLowerCase() === lowerName))
+  const duplicate = hasDuplicateName(name, volunteers, volunteer?.id)
+  const duplicateTag = hasDuplicateName(newTagName, tags)
   const filteredTags = tags.filter((tag) => tag.name.toLocaleLowerCase().includes(tagSearch.trim().toLocaleLowerCase()))
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    await onSave({ name: name.trim(), contact, notes, active, tagIds: [...selected] })
+    await onSave({ name: formatName(name), contact, notes, active, tagIds: [...selected] })
   }
 
   async function addTag() {
@@ -284,7 +290,7 @@ function VolunteerEditor({ volunteer, tags, tagIds, volunteers, isAdmin, busy, o
     setTagSaving(true)
     setTagError('')
     try {
-      const tag = await onCreateTag(newTagName.trim())
+      const tag = await onCreateTag(formatName(newTagName))
       setSelected((current) => new Set(current).add(tag.id))
       setNewTagName('')
     } catch (error) {
@@ -306,18 +312,19 @@ function VolunteerEditor({ volunteer, tags, tagIds, volunteers, isAdmin, busy, o
   return <div className="volunteer-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) onClose() }}>
     <aside ref={dialogRef} tabIndex={-1} className="volunteer-editor" role="dialog" aria-modal="true" aria-labelledby="volunteer-editor-title">
       <div className="editor-top"><div><p className="eyebrow">VOLUNTEER DETAILS</p><h2 id="volunteer-editor-title">{volunteer ? 'Edit volunteer' : 'Add volunteer'}</h2></div><button type="button" className="close-editor" aria-label="Close" onClick={onClose} disabled={busy}>×</button></div>
-      {duplicate && <p className="duplicate-name-warning" role="status">Another volunteer has a similar name. You can still save this entry.</p>}
       <form className="volunteer-form" onSubmit={(event) => void save(event)}>
-        <label htmlFor="volunteer-name">Name <span>*</span></label><input id="volunteer-name" value={name} onChange={(event) => setName(event.target.value)} maxLength={120} required autoFocus />
+        <label htmlFor="volunteer-name">Name <span>*</span></label><input id="volunteer-name" value={name} onChange={(event) => setName(event.target.value)} onBlur={(event) => setName(formatName(event.target.value))} maxLength={120} required autoFocus />
+        {duplicate && <p className="inline-field-error" role="status">{duplicateNameMessage('volunteer', name)}</p>}
         <label htmlFor="volunteer-contact">Contact</label><input id="volunteer-contact" value={contact} onChange={(event) => setContact(event.target.value)} maxLength={180} placeholder="Phone or email" />
         <label htmlFor="volunteer-notes">Notes</label><textarea id="volunteer-notes" value={notes} onChange={(event) => setNotes(event.target.value)} rows={3} maxLength={2000} />
         <label className="active-toggle"><input type="checkbox" checked={active} onChange={(event) => setActive(event.target.checked)} /><span className="toggle-track" /><span>Active volunteer</span></label>
         <div className="form-tag-heading"><label>Tags</label><span>{selected.size} selected</span></div>
         <label className="tag-search"><span aria-hidden="true">⌕</span><input type="search" placeholder="Find a tag" value={tagSearch} onChange={(event) => setTagSearch(event.target.value)} /></label>
         {tags.length === 0 ? <p className="form-no-tags">No tags available. An admin can create tags on the <Link to="/structure">Structure page</Link>.</p> : <div className="form-tag-list">{filteredTags.length ? filteredTags.map((tag) => <label key={tag.id} className="form-tag-option"><input type="checkbox" checked={selected.has(tag.id)} onChange={() => toggleTag(tag.id)} /><span className="checkmark" aria-hidden="true" />{tag.name}</label>) : <p className="form-no-tags">No tags match that search.</p>}</div>}
-        {isAdmin && <div className="shortcut-tag-form"><input aria-label="New tag" value={newTagName} onChange={(event) => setNewTagName(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); void addTag() } }} placeholder="Create a tag…" maxLength={60} /><button type="button" onClick={() => void addTag()} disabled={tagSaving || busy || !newTagName.trim()}>{tagSaving ? 'Adding…' : 'Create tag'}</button></div>}
+        {isAdmin && <div className="shortcut-tag-form"><input aria-label="New tag" value={newTagName} onChange={(event) => setNewTagName(event.target.value)} onBlur={(event) => setNewTagName(formatName(event.target.value))} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); void addTag() } }} placeholder="Create a tag…" maxLength={60} /><button type="button" onClick={() => void addTag()} disabled={tagSaving || busy || !newTagName.trim() || duplicateTag}>{tagSaving ? 'Adding…' : 'Create tag'}</button></div>}
+        {duplicateTag && <p className="inline-field-error" role="status">{duplicateNameMessage('tag', newTagName)}</p>}
         {tagError && <p className="message error tag-shortcut-error" role="alert">{tagError}</p>}
-        <div className="editor-footer"><button className="primary-button" type="submit" disabled={busy || tagSaving || !name.trim()}>{busy ? 'Saving…' : volunteer ? 'Save changes' : 'Add volunteer'}</button><button type="button" className="cancel-button" onClick={onClose} disabled={busy}>Cancel</button></div>
+        <div className="editor-footer"><button className="primary-button" type="submit" disabled={busy || tagSaving || !name.trim() || duplicate}>{busy ? 'Saving…' : volunteer ? 'Save changes' : 'Add volunteer'}</button><button type="button" className="cancel-button" onClick={onClose} disabled={busy}>Cancel</button></div>
       </form>
     </aside>
   </div>
@@ -333,36 +340,37 @@ function DeleteVolunteerPanel({ volunteer, busy, onClose, onInactive, onDelete }
 }
 
 function buildCsvPreview(rows: VolunteerImportRow[], volunteers: Volunteer[], tags: ChurchTag[]): CsvPreview {
-  const existingNames = new Set(volunteers.map((volunteer) => volunteer.name.trim().toLocaleLowerCase()))
+  const formattedRows = rows.map((row) => ({ ...row, name: formatName(row.name), tagNames: row.tagNames.map(formatName).filter(Boolean) }))
+  const existingNames = new Set(volunteers.map((volunteer) => nameKey(volunteer.name)))
   const seenNames = new Set(existingNames)
   const errors: VolunteerImportRow[] = []
   let duplicates = 0
   const eligible: VolunteerImportRow[] = []
-  for (const row of rows) {
-    if (!row.name.trim()) { errors.push(row); continue }
-    const normalized = row.name.trim().toLocaleLowerCase()
+  for (const row of formattedRows) {
+    if (!row.name) { errors.push(row); continue }
+    const normalized = nameKey(row.name)
     if (seenNames.has(normalized)) { duplicates += 1; continue }
     seenNames.add(normalized)
     eligible.push(row)
   }
-  const knownTags = new Set(tags.map((tag) => tag.name.trim().toLocaleLowerCase()))
+  const knownTags = new Set(tags.map((tag) => nameKey(tag.name)))
   const unknownByName = new Map<string, string>()
   for (const name of eligible.flatMap((row) => row.tagNames)) {
-    const normalized = name.toLocaleLowerCase()
+    const normalized = nameKey(name)
     if (!knownTags.has(normalized) && !unknownByName.has(normalized)) unknownByName.set(normalized, name)
   }
   const unknownTags = [...unknownByName.values()]
-  return { rows, duplicates, errors, unknownTags, createCount: eligible.length }
+  return { rows: formattedRows, duplicates, errors, unknownTags, createCount: eligible.length }
 }
 
 function isDuplicateInFile(row: VolunteerImportRow, preview: CsvPreview, volunteers: Volunteer[]) {
-  if (!row.name.trim()) return false
-  const normalized = row.name.trim().toLocaleLowerCase()
-  if (volunteers.some((volunteer) => volunteer.name.trim().toLocaleLowerCase() === normalized)) return true
+  if (!row.name) return false
+  const normalized = nameKey(row.name)
+  if (volunteers.some((volunteer) => nameKey(volunteer.name) === normalized)) return true
   let seen = false
   for (const candidate of preview.rows) {
-    if (!candidate.name.trim() || candidate.rowNumber >= row.rowNumber) continue
-    if (candidate.name.trim().toLocaleLowerCase() === normalized) seen = true
+    if (!candidate.name || candidate.rowNumber >= row.rowNumber) continue
+    if (nameKey(candidate.name) === normalized) seen = true
   }
   return seen
 }

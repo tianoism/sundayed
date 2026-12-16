@@ -3,6 +3,8 @@ import { supabase } from '../supabase'
 import type { AppMembership, BackupData, ChurchTag, DuplicateEventsResult, EventAssignmentRow, EventSlot, MembershipMinistry, MembershipWithChurch, MinistryNode, NewMinistryNode, ScheduleEvent, ScheduleEventInput, ScheduleImageAssignment, ScheduleImageData, ScheduleImageEvent, ScheduleRangeData, SlotAssignmentWorkspace, StructureData, TeamData, TeamInvite, TeamMember, Volunteer, VolunteerImportRow, VolunteerImportSummary, VolunteerInput, VolunteerName, VolunteerTag, VolunteerWorkspace } from './types'
 import { appHashUrl } from './urls'
 import { persistAssignment } from './assignmentSave'
+import { formatName, hasDuplicateName, nameKey } from './formatName'
+import { duplicateNameMessage, mapUniqueNameError } from './nameErrors'
 
 function client() {
   if (!supabase) throw new Error('Supabase is not configured. Add the required environment values and restart the app.')
@@ -117,48 +119,33 @@ async function logStructureActivity(churchId: string, action: string, entity: st
   if (error) throw error
 }
 
-function isDuplicateName(error: unknown) {
-  if (!error || typeof error !== 'object') return false
-  const value = error as { code?: string; message?: string }
-  return value.code === '23505' || /duplicate|unique constraint/i.test(value.message ?? '')
-}
-
-function rethrowTagError(error: unknown): never {
-  if (isDuplicateName(error)) throw new Error('A tag with that name already exists in this church.')
-  throw error
-}
-
 export async function createTag(churchId: string, name: string): Promise<ChurchTag> {
-  const cleanName = name.trim()
+  const cleanName = formatName(name)
   const existing = await loadStructure(churchId)
-  if (existing.tags.some((tag) => tag.name.toLocaleLowerCase() === cleanName.toLocaleLowerCase())) {
-    throw new Error('A tag with that name already exists in this church.')
-  }
+  if (hasDuplicateName(cleanName, existing.tags)) throw new Error(duplicateNameMessage('tag', cleanName))
   try {
     const { data, error } = await client().from('tags').insert({ church_id: churchId, name: cleanName }).select(tagSelect).single()
-    if (error) rethrowTagError(error)
+    if (error) throw error
     const tag = data as ChurchTag
     await logStructureActivity(churchId, 'create', 'tag', tag.id, { name: tag.name })
     return tag
   } catch (error) {
-    rethrowTagError(error)
+    throw mapUniqueNameError(error, 'tag', cleanName)
   }
 }
 
 export async function renameTag(churchId: string, tag: ChurchTag, name: string): Promise<ChurchTag> {
-  const cleanName = name.trim()
+  const cleanName = formatName(name)
   const existing = await loadStructure(churchId)
-  if (existing.tags.some((item) => item.id !== tag.id && item.name.toLocaleLowerCase() === cleanName.toLocaleLowerCase())) {
-    throw new Error('A tag with that name already exists in this church.')
-  }
+  if (hasDuplicateName(cleanName, existing.tags, tag.id)) throw new Error(duplicateNameMessage('tag', cleanName))
   try {
     const { data, error } = await client().from('tags').update({ name: cleanName }).eq('church_id', churchId).eq('id', tag.id).select(tagSelect).single()
-    if (error) rethrowTagError(error)
+    if (error) throw error
     const updated = data as ChurchTag
     await logStructureActivity(churchId, 'rename', 'tag', tag.id, { from: tag.name, to: updated.name })
     return updated
   } catch (error) {
-    rethrowTagError(error)
+    throw mapUniqueNameError(error, 'tag', cleanName)
   }
 }
 
@@ -178,23 +165,33 @@ export async function deleteTag(churchId: string, tag: ChurchTag) {
 }
 
 export async function createMinistryNode(node: NewMinistryNode): Promise<MinistryNode> {
-  const { data, error } = await client().from('ministry_nodes').insert(node).select(structureSelect).single()
-  if (error) throw error
-  const created = data as MinistryNode
-  await logStructureActivity(node.church_id, 'create', 'ministry_node', created.id, {
-    name: created.name,
-    parent_id: created.parent_id,
-    tag_id: created.tag_id,
-  })
-  return created
+  const cleanNode = { ...node, name: formatName(node.name) }
+  try {
+    const { data, error } = await client().from('ministry_nodes').insert(cleanNode).select(structureSelect).single()
+    if (error) throw error
+    const created = data as MinistryNode
+    await logStructureActivity(node.church_id, 'create', 'ministry_node', created.id, {
+      name: created.name,
+      parent_id: created.parent_id,
+      tag_id: created.tag_id,
+    })
+    return created
+  } catch (error) {
+    throw mapUniqueNameError(error, 'structure', cleanNode.name)
+  }
 }
 
 export async function renameMinistryNode(churchId: string, node: MinistryNode, name: string): Promise<MinistryNode> {
-  const { data, error } = await client().from('ministry_nodes').update({ name }).eq('church_id', churchId).eq('id', node.id).select(structureSelect).single()
-  if (error) throw error
-  const updated = data as MinistryNode
-  await logStructureActivity(churchId, 'rename', 'ministry_node', node.id, { from: node.name, to: updated.name })
-  return updated
+  const cleanName = formatName(name)
+  try {
+    const { data, error } = await client().from('ministry_nodes').update({ name: cleanName }).eq('church_id', churchId).eq('id', node.id).select(structureSelect).single()
+    if (error) throw error
+    const updated = data as MinistryNode
+    await logStructureActivity(churchId, 'rename', 'ministry_node', node.id, { from: node.name, to: updated.name })
+    return updated
+  } catch (error) {
+    throw mapUniqueNameError(error, 'structure', cleanName)
+  }
 }
 
 export async function setMinistryNodeTag(churchId: string, node: MinistryNode, tagId: string | null): Promise<MinistryNode> {
@@ -246,55 +243,65 @@ export async function reorderMinistrySiblings(churchId: string, first: MinistryN
   }
 }
 
-async function ensureExampleTag(churchId: string, name: string) {
-  const { data, error } = await client().from('tags').select(tagSelect).eq('church_id', churchId).ilike('name', name).limit(1).maybeSingle()
-  if (error) throw error
-  if (data) return data as ChurchTag
-  return createTag(churchId, name)
-}
-
-async function ensureExampleNode(churchId: string, parentId: string | null, name: string, tagId: string | null) {
-  let query = client().from('ministry_nodes').select(structureSelect).eq('church_id', churchId).eq('name', name)
-  query = parentId === null ? query.is('parent_id', null) : query.eq('parent_id', parentId)
-  const { data, error } = await query.order('sort_order').limit(1).maybeSingle()
-  if (error) throw error
-  if (data) {
-    const existing = data as MinistryNode
-    if (existing.tag_id !== tagId) return setMinistryNodeTag(churchId, existing, tagId)
-    return existing
-  }
-
-  let orderQuery = client().from('ministry_nodes').select('sort_order').eq('church_id', churchId)
-  orderQuery = parentId === null ? orderQuery.is('parent_id', null) : orderQuery.eq('parent_id', parentId)
-  const { data: last, error: orderError } = await orderQuery.order('sort_order', { ascending: false }).limit(1).maybeSingle()
-  if (orderError) throw orderError
-  const sortOrder = last ? (last as { sort_order: number }).sort_order + 1 : 0
-  return createMinistryNode({ church_id: churchId, parent_id: parentId, name, tag_id: tagId, sort_order: sortOrder })
-}
-
 export async function createExampleStructure(churchId: string) {
-  const names = ['Electric Guitar', 'Acoustic Guitar', 'Bass', 'Keys', 'Drums', 'Singer', 'Dancer', 'Photographer', 'Videographer', 'Presenter']
+  const plan = [
+    { key: 'worship', parent: null, name: 'Worship Team', tag: null },
+    { key: 'musicians', parent: 'worship', name: 'Musicians', tag: null },
+    ...['Electric Guitar', 'Acoustic Guitar', 'Bass', 'Keys', 'Drums'].map((name) => ({ key: `musician-${name}`, parent: 'musicians', name, tag: name })),
+    { key: 'singers', parent: 'worship', name: 'Singers', tag: null },
+    ...['Worship Leader', 'Backup 1', 'Backup 2', 'Backup 3'].map((name) => ({ key: `singer-${name}`, parent: 'singers', name, tag: 'Singer' })),
+    { key: 'dancers', parent: 'worship', name: 'Dancers', tag: null },
+    ...['Dancer 1', 'Dancer 2', 'Dancer 3'].map((name) => ({ key: `dancer-${name}`, parent: 'dancers', name, tag: 'Dancer' })),
+    { key: 'media', parent: null, name: 'Multi-Media Team', tag: null },
+    { key: 'photography', parent: 'media', name: 'Photography', tag: null },
+    { key: 'photographer', parent: 'photography', name: 'Photographer', tag: 'Photographer' },
+    { key: 'video', parent: 'media', name: 'Video', tag: null },
+    { key: 'videographer', parent: 'video', name: 'Videographer', tag: 'Videographer' },
+    { key: 'presentation', parent: 'media', name: 'Presentation', tag: null },
+    { key: 'presenter', parent: 'presentation', name: 'Presenter', tag: 'Presenter' },
+  ] as const
+
+  // Preflight the complete plan first, so a name conflict never leaves a partial example.
+  const structure = await loadStructure(churchId)
+  const exampleNames = new Set<string>()
+  for (const item of plan) {
+    const key = nameKey(item.name)
+    if (exampleNames.has(key)) throw new Error(duplicateNameMessage('structure', item.name))
+    exampleNames.add(key)
+  }
+  const resolved = new Map<string, MinistryNode>()
+  const missing: typeof plan[number][] = []
+  for (const item of plan) {
+    const parentId = item.parent ? resolved.get(item.parent)?.id : null
+    const matches = structure.nodes.filter((node) => nameKey(node.name) === nameKey(item.name))
+    const inExpectedParent = matches.find((node) => node.parent_id === parentId)
+    if (matches.some((node) => node.parent_id !== parentId) || (matches.length && !inExpectedParent)) throw new Error(duplicateNameMessage('structure', item.name))
+    if (inExpectedParent) resolved.set(item.key, inExpectedParent)
+    else missing.push(item)
+  }
+
+  const tagNames = ['Electric Guitar', 'Acoustic Guitar', 'Bass', 'Keys', 'Drums', 'Singer', 'Dancer', 'Photographer', 'Videographer', 'Presenter']
   const tags = new Map<string, ChurchTag>()
-  for (const name of names) tags.set(name, await ensureExampleTag(churchId, name))
-
-  const worship = await ensureExampleNode(churchId, null, 'Worship Team', null)
-  const musicians = await ensureExampleNode(churchId, worship.id, 'Musicians', null)
-  for (const name of ['Electric Guitar', 'Acoustic Guitar', 'Bass', 'Keys', 'Drums']) {
-    await ensureExampleNode(churchId, musicians.id, name, tags.get(name)!.id)
-  }
-  const singers = await ensureExampleNode(churchId, worship.id, 'Singers', null)
-  for (const name of ['Worship Leader', 'Backup 1', 'Backup 2', 'Backup 3']) {
-    await ensureExampleNode(churchId, singers.id, name, tags.get('Singer')!.id)
-  }
-  const dancers = await ensureExampleNode(churchId, worship.id, 'Dancers', null)
-  for (const name of ['Dancer 1', 'Dancer 2', 'Dancer 3']) {
-    await ensureExampleNode(churchId, dancers.id, name, tags.get('Dancer')!.id)
+  for (const rawName of tagNames) {
+    const name = formatName(rawName)
+    const existing = structure.tags.find((tag) => nameKey(tag.name) === nameKey(name))
+    tags.set(name, existing ?? await createTag(churchId, name))
   }
 
-  const media = await ensureExampleNode(churchId, null, 'Multi-Media Team', null)
-  for (const [branchName, roleName] of [['Photography', 'Photographer'], ['Video', 'Videographer'], ['Presentation', 'Presenter']]) {
-    const branch = await ensureExampleNode(churchId, media.id, branchName, null)
-    await ensureExampleNode(churchId, branch.id, roleName, tags.get(roleName)!.id)
+  for (const item of plan) {
+    const existing = resolved.get(item.key)
+    if (!existing) continue
+    const tagId = item.tag ? tags.get(formatName(item.tag))!.id : null
+    if (existing.tag_id !== tagId) await setMinistryNodeTag(churchId, existing, tagId)
+  }
+
+  for (const item of missing) {
+    const parentId = item.parent ? resolved.get(item.parent)!.id : null
+    const siblings = [...structure.nodes, ...resolved.values()].filter((node) => node.parent_id === parentId)
+    const sortOrder = siblings.reduce((max, node) => Math.max(max, node.sort_order), -1) + 1
+    const tagId = item.tag ? tags.get(formatName(item.tag))!.id : null
+    const created = await createMinistryNode({ church_id: churchId, parent_id: parentId, name: item.name, tag_id: tagId, sort_order: sortOrder })
+    resolved.set(item.key, created)
   }
 }
 
@@ -462,41 +469,49 @@ async function syncVolunteerTags(churchId: string, volunteerId: string, oldTagId
 }
 
 export async function createVolunteer(churchId: string, input: VolunteerInput): Promise<Volunteer> {
-  const name = input.name.trim()
+  const name = formatName(input.name)
   if (!name) throw new Error('Volunteer name is required.')
-  const { data, error } = await client().from('volunteers').insert({
-    church_id: churchId,
-    name,
-    contact: input.contact.trim() || null,
-    notes: input.notes.trim() || null,
-    active: input.active,
-  }).select('id, church_id, name, contact, notes, active').single()
-  if (error) throw error
-  const volunteer = data as Volunteer
-  await logStructureActivity(churchId, 'create', 'volunteer', volunteer.id, { name: volunteer.name, active: volunteer.active })
-  await syncVolunteerTags(churchId, volunteer.id, [], input.tagIds)
-  return volunteer
+  try {
+    const { data, error } = await client().from('volunteers').insert({
+      church_id: churchId,
+      name,
+      contact: input.contact.trim() || null,
+      notes: input.notes.trim() || null,
+      active: input.active,
+    }).select('id, church_id, name, contact, notes, active').single()
+    if (error) throw error
+    const volunteer = data as Volunteer
+    await logStructureActivity(churchId, 'create', 'volunteer', volunteer.id, { name: volunteer.name, active: volunteer.active })
+    await syncVolunteerTags(churchId, volunteer.id, [], input.tagIds)
+    return volunteer
+  } catch (error) {
+    throw mapUniqueNameError(error, 'volunteer', name)
+  }
 }
 
 export async function updateVolunteer(churchId: string, volunteer: Volunteer, input: VolunteerInput, oldTagIds: string[]): Promise<Volunteer> {
-  const name = input.name.trim()
+  const name = formatName(input.name)
   if (!name) throw new Error('Volunteer name is required.')
-  const { data, error } = await client().from('volunteers').update({
-    name,
-    contact: input.contact.trim() || null,
-    notes: input.notes.trim() || null,
-    active: input.active,
-  }).eq('church_id', churchId).eq('id', volunteer.id).select('id, church_id, name, contact, notes, active').single()
-  if (error) throw error
-  const updated = data as Volunteer
-  await logStructureActivity(churchId, 'edit', 'volunteer', volunteer.id, {
-    name_from: volunteer.name,
-    name_to: updated.name,
-    active_from: volunteer.active,
-    active_to: updated.active,
-  })
-  await syncVolunteerTags(churchId, volunteer.id, oldTagIds, input.tagIds)
-  return updated
+  try {
+    const { data, error } = await client().from('volunteers').update({
+      name,
+      contact: input.contact.trim() || null,
+      notes: input.notes.trim() || null,
+      active: input.active,
+    }).eq('church_id', churchId).eq('id', volunteer.id).select('id, church_id, name, contact, notes, active').single()
+    if (error) throw error
+    const updated = data as Volunteer
+    await logStructureActivity(churchId, 'edit', 'volunteer', volunteer.id, {
+      name_from: volunteer.name,
+      name_to: updated.name,
+      active_from: volunteer.active,
+      active_to: updated.active,
+    })
+    await syncVolunteerTags(churchId, volunteer.id, oldTagIds, input.tagIds)
+    return updated
+  } catch (error) {
+    throw mapUniqueNameError(error, 'volunteer', name)
+  }
 }
 
 export async function deleteVolunteer(churchId: string, volunteer: Volunteer, tagIds: string[]) {
@@ -513,24 +528,24 @@ export async function deleteVolunteer(churchId: string, volunteer: Volunteer, ta
 
 export async function importVolunteerRows(churchId: string, rows: VolunteerImportRow[], createMissingTags: boolean): Promise<VolunteerImportSummary> {
   const existing = await loadVolunteerWorkspace(churchId)
-  const knownTags = new Map(existing.tags.map((tag) => [tag.name.trim().toLocaleLowerCase(), tag]))
-  const seenNames = new Set(existing.volunteers.map((volunteer) => volunteer.name.trim().toLocaleLowerCase()))
+  const knownTags = new Map(existing.tags.map((tag) => [nameKey(tag.name), tag]))
+  const seenNames = new Set(existing.volunteers.map((volunteer) => nameKey(volunteer.name)))
   const validRows: VolunteerImportRow[] = []
   let duplicates = 0
   let errors = 0
 
   for (const row of rows) {
-    const name = row.name.trim()
+    const name = formatName(row.name)
     if (!name) { errors += 1; continue }
-    const normalized = name.toLocaleLowerCase()
+    const normalized = nameKey(name)
     if (seenNames.has(normalized)) { duplicates += 1; continue }
     seenNames.add(normalized)
-    validRows.push({ ...row, name })
+    validRows.push({ ...row, name, tagNames: row.tagNames.map(formatName).filter(Boolean) })
   }
 
   const unknownByName = new Map<string, string>()
   for (const name of validRows.flatMap((row) => row.tagNames.map((tag) => tag.trim()).filter(Boolean))) {
-    const normalized = name.toLocaleLowerCase()
+    const normalized = nameKey(name)
     if (!knownTags.has(normalized) && !unknownByName.has(normalized)) unknownByName.set(normalized, name)
   }
   const unknownNames = [...unknownByName.values()]
@@ -539,7 +554,7 @@ export async function importVolunteerRows(churchId: string, rows: VolunteerImpor
   if (createMissingTags) {
     for (const name of unknownNames) {
       const tag = await createTag(churchId, name)
-      knownTags.set(name.toLocaleLowerCase(), tag)
+      knownTags.set(nameKey(tag.name), tag)
       tagsCreated += 1
     }
   } else {
@@ -556,15 +571,19 @@ export async function importVolunteerRows(churchId: string, rows: VolunteerImpor
       notes: row.notes.trim() || null,
       active: true,
     }))).select('id, church_id, name, contact, notes, active')
-    if (error) throw error
+    if (error) {
+      const details = `${(error as { message?: string; details?: string }).message ?? ''} ${(error as { details?: string }).details ?? ''}`.toLocaleLowerCase()
+      const collision = batch.find((row) => details.includes(nameKey(row.name))) ?? batch[0]
+      throw mapUniqueNameError(error, 'volunteer', collision?.name ?? '')
+    }
     const inserted = (data ?? []) as Volunteer[]
-    const rowByName = new Map(batch.map((row) => [row.name.toLocaleLowerCase(), row]))
-    const volunteerByName = new Map(inserted.map((volunteer) => [volunteer.name.toLocaleLowerCase(), volunteer]))
+    const rowByName = new Map(batch.map((row) => [nameKey(row.name), row]))
+    const volunteerByName = new Map(inserted.map((volunteer) => [nameKey(volunteer.name), volunteer]))
     const links: VolunteerTag[] = []
     for (const [normalizedName, row] of rowByName) {
       const volunteer = volunteerByName.get(normalizedName)
       if (!volunteer) continue
-      const ids = new Set(row.tagNames.map((tagName) => knownTags.get(tagName.trim().toLocaleLowerCase())?.id).filter((id): id is string => Boolean(id)))
+      const ids = new Set(row.tagNames.map((tagName) => knownTags.get(nameKey(tagName))?.id).filter((id): id is string => Boolean(id)))
       for (const tagId of ids) links.push({ church_id: churchId, volunteer_id: volunteer.id, tag_id: tagId })
     }
     for (let linkOffset = 0; linkOffset < links.length; linkOffset += 500) {
@@ -711,7 +730,7 @@ export async function addEventRole(churchId: string, eventId: string, nodeId: st
   if (slots.some((slot) => slot.node_id === nodeId)) throw new Error('This role is already included in the event.')
   const byId = new Map(nodes.map((item) => [item.id, item]))
   const { data, error } = await client().from('event_slots').insert({
-    event_id: eventId, node_id: node.id, label: node.name, tag_id: node.tag_id,
+    event_id: eventId, node_id: node.id, label: formatName(node.name), tag_id: node.tag_id,
     group_label: groupLabelForNode(node, byId),
     sort_order: slots.reduce((max, slot) => Math.max(max, slot.sort_order), -1) + 1,
   }).select(eventSlotSelect).single()
