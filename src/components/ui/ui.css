@@ -75,10 +75,10 @@
 .display-accent-dot { display: grid; width: var(--legacy-size-1p25-rem); height: var(--legacy-size-1p25-rem); place-items: center; border-radius: var(--radius-pill); background: var(--color-accent); color: var(--color-accent-contrast); }
 .palette-forest .display-accent-dot { background: var(--palette-forest); }
 .palette-ocean .display-accent-dot { background: var(--palette-ocean); }
-.palette-plum .display-accent-dot { background: var(--palette-plum); }
-.palette-rose .display-accent-dot { background: var(--palette-rose); }
-.palette-amber .display-accent-dot { background: var(--palette-amber); }
-.palette-slate .display-accent-dot { background: var(--palette-slate); }
+.palette-indigo .display-accent-dot { background: oklch(42% .09 275); }
+.palette-mulberry .display-accent-dot { background: oklch(42% .085 350); }
+.palette-clay .display-accent-dot { background: oklch(48% .09 38); }
+.palette-graphite .display-accent-dot { background: oklch(40% .035 250); }
 .display-live-preview { display: grid; gap: var(--space-2); padding: var(--space-3); border: var(--legacy-size-1-px) solid var(--color-border); border-radius: var(--radius-md); background: var(--color-background); color: var(--color-text); }
 .display-live-preview > span { color: var(--color-text-muted); }
 .display-live-preview .ui-button { justify-self: start; }
@@ -165,6 +165,17 @@ html[data-theme="dark"] .selected-day, html[data-theme="dark"] .today-day { back
 html[data-theme="dark"] .calendar-day { border-color: var(--color-border); }
 html[data-theme="dark"] .weekday-label { border-color: var(--color-border); background: var(--color-surface-raised); color: var(--color-text-muted); }
 html[data-theme="dark"] .calendar-day.sunday-day:not(.selected-day):not(.today-day) { background: var(--color-accent-soft); }
+html[data-theme="dark"] .calendar-day.sunday-day:not(.selected-day):not(.today-day) { background: var(--color-surface-raised); }
+html[data-theme="dark"] .nav-active { background: var(--color-accent-soft); color: var(--color-text); }
+html[data-theme="dark"] .member-actions button, html[data-theme="dark"] .scope-badge { background: var(--color-surface-raised); color: var(--color-text); border-color: var(--color-border); }
+html[data-theme="dark"] .scope-tree-row, html[data-theme="dark"] .scope-checklist, html[data-theme="dark"] .scope-list { background: var(--color-surface); color: var(--color-text); border-color: var(--color-border); }
+html[data-theme="dark"] .scope-tree-row label, html[data-theme="dark"] .checklist-heading, html[data-theme="dark"] .checklist-heading span { color: var(--color-text-muted); }
+html[data-theme="dark"] .secondary-button, html[data-theme="dark"] .ghost-button, html[data-theme="dark"] button.secondary-button { background: var(--color-surface-raised); color: var(--color-text); border-color: var(--color-border-strong); }
+html[data-theme="dark"] .calendar-day.sunday-day { background: var(--color-surface-raised); }
+html[data-theme="dark"] .event-detail-panel, html[data-theme="dark"] .event-editor, html[data-theme="dark"] .volunteer-editor, html[data-theme="dark"] .scope-edit-dialog { box-shadow: 0 1rem 2.5rem rgb(0 0 0 / 24%); }
+.calendar-day.sunday-day:not(.selected-day):not(.today-day) { background: var(--color-surface-raised); }
+.auth-brand-panel { background: var(--color-accent-soft); }
+html { scrollbar-color: var(--color-border-strong) var(--color-background); }
 html[data-theme="dark"] .schedule-image-controls, html[data-theme="dark"] .schedule-image-loading, html[data-theme="dark"] .schedule-image-empty { border-color: var(--color-border); background: var(--color-surface); color: var(--color-text); }
 html[data-theme="dark"] .schedule-image-controls h2, html[data-theme="dark"] .image-view-controls > label, html[data-theme="dark"] .image-check, html[data-theme="dark"] .schedule-image-loading p, html[data-theme="dark"] .schedule-image-empty h2, html[data-theme="dark"] .schedule-image-empty p { color: var(--color-text); }
 html[data-theme="dark"] .image-view-controls select, html[data-theme="dark"] .image-month-controls button { border-color: var(--color-border-strong); background: var(--color-field); color: var(--color-field-text); }
