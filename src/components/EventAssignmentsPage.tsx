@@ -132,7 +132,7 @@ export default function EventAssignmentsPage() {
       <div><p className="eyebrow">EVENT ASSIGNMENTS</p><h1>{data.event.title}</h1><p>{formatLongDate(data.event.event_date)} · {data.event.start_time ? formatTime(data.event.start_time) : 'No start time'} · {data.event.allow_overlap ? 'Overlap allowed' : 'No overlap'}</p></div>
       <span className="assignment-filled-count">{filledCount} of {data.slots.length} roles filled</span>
     </header>
-    {overlaps.length > 0 && <section className="assignment-overlap-summary" aria-label="Volunteers assigned to multiple roles"><h2>Overlapping assignments</h2><ul>{overlaps.map(({ volunteer, roleLabels }) => <li key={volunteer.id}><strong>{volunteer.name}</strong><span>{roleLabels.join(' · ')}</span></li>)}</ul></section>}
+    {data.event.allow_overlap && overlaps.length > 0 && <section className="assignment-overlap-summary" aria-label="Volunteers assigned to multiple roles"><h2>Overlapping assignments</h2><ul>{overlaps.map(({ volunteer, roleLabels }) => <li key={volunteer.id}><strong>{volunteer.name}</strong><span>{roleLabels.join(' · ')}</span></li>)}</ul></section>}
     {loadError && <div className="message error" role="alert">{loadError}<button type="button" onClick={() => void refresh()}>Retry</button></div>}
     {pageActionError && <div className="message error" role="alert">{pageActionError}</div>}
     {data.slots.length === 0 ? <div className="assignment-empty"><h2>This event has no roles yet.</h2><p>The ministry structure had no roles when this event was created.</p>{isAdmin && <button className="primary-button" type="button" onClick={() => void showMissingRoles()} disabled={busyAction}>Add missing roles from structure</button>}{isAdmin && missingRoles && <MissingRolesPreview roles={missingRoles} busy={busyAction} onCancel={() => setMissingRoles(null)} onConfirm={() => void confirmMissingRoles()} />}</div> : <>
@@ -246,7 +246,7 @@ function assignmentErrorMessage(error: unknown) {
   const value = error as { code?: string; message?: string }
   const detail = value?.message || errorMessage(error)
   if (value?.code === '23514') return `This volunteer does not have the role’s tag. ${detail}`
-  if (value?.code === '23P01') return `This assignment overlaps another role while overlap is disabled. ${detail}`
+  if (value?.code === '23P01') return `This volunteer already has another role in this event, and the event’s overlap rule rejected the assignment. ${detail}`
   if (value?.code === '23505') return `This role was just filled by someone else. The latest data has been reloaded. ${detail}`
   return detail
 }

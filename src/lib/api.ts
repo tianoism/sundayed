@@ -649,7 +649,7 @@ export async function loadAssignmentPageData(churchId: string, eventId: string, 
     loadPages<EventSlot>((from, to) => client().from('event_slots').select(eventSlotSelect).eq('event_id', eventId).order('sort_order').order('id').range(from, to)),
     loadSlotAssignmentWorkspace(churchId, eventId, membershipId),
   ])
-  if (eventResult.error) throw eventResult.error
+  if (eventResult.error) throw new Error(eventResult.error.message)
   if (!eventResult.data) throw new Error('This event could not be found in your church schedule.')
   return { event: eventResult.data as ScheduleEvent, slots, ...workspace }
 }
