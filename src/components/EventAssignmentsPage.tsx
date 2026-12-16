@@ -15,7 +15,7 @@ export default function EventAssignmentsPage() {
   const [data, setData] = useState<PageData | null>(null)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
-  const [rowState, setRowState] = useState<Record<string, { saving: boolean; message: string; error: string; search: string }>>({})
+  const [rowState, setRowState] = useState<Record<string, { saving: boolean; message: string; error: string }>>({})
   const [addRoleOpen, setAddRoleOpen] = useState(false)
   const [selectedNodeId, setSelectedNodeId] = useState('')
   const [missingRoles, setMissingRoles] = useState<Array<Pick<EventSlot, 'event_id' | 'node_id' | 'label' | 'tag_id' | 'sort_order' | 'group_label'>> | null>(null)
@@ -69,16 +69,23 @@ export default function EventAssignmentsPage() {
 
   async function saveAssignment(slot: EventSlot, volunteerId: string | null) {
     if (!data || !church) return
-    setRowState((current) => ({ ...current, [slot.id]: { ...(current[slot.id] ?? { search: '' }), saving: true, message: 'Saving…', error: '' } }))
+    setRowState((current) => ({ ...current, [slot.id]: { ...(current[slot.id] ?? { saving: false, message: '', error: '' }), saving: true, message: 'Saving…', error: '' } }))
     try {
-      await setSlotAssignment(church.id, data.event.id, slot.id, volunteerId)
+      const existing = data.assignments.find((assignment) => assignment.slot_id === slot.id)
+      const saved = await setSlotAssignment(church.id, data.event.id, slot.id, existing, volunteerId)
+      setData((current) => {
+        if (!current) return current
+        const assignments = current.assignments.filter((assignment) => assignment.slot_id !== slot.id)
+        if (saved) assignments.push(saved)
+        return { ...current, assignments }
+      })
       await refresh()
       setRowState((current) => ({ ...current, [slot.id]: { ...(current[slot.id] ?? { search: '' }), saving: false, message: 'Saved', error: '' } }))
       window.setTimeout(() => setRowState((current) => current[slot.id]?.message === 'Saved' ? { ...current, [slot.id]: { ...current[slot.id], message: '', saving: false } } : current), 1800)
     } catch (saveError) {
       await refresh()
       const message = assignmentErrorMessage(saveError)
-      setRowState((current) => ({ ...current, [slot.id]: { ...(current[slot.id] ?? { search: '' }), saving: false, message: '', error: message } }))
+      setRowState((current) => ({ ...current, [slot.id]: { ...(current[slot.id] ?? { saving: false, message: '', error: '' }), saving: false, message: '', error: message } }))
     }
   }
 
@@ -143,33 +150,30 @@ export default function EventAssignmentsPage() {
         <header><p className="eyebrow">MINISTRY</p><h2>{group.name}</h2></header>
         {group.branches.map((branch) => <div className="assignment-branch" key={branch.name}>
           <h3>{branch.name}</h3>
-          <div className="assignment-roles">{branch.roles.map((slot) => <AssignmentRole key={slot.id} slot={slot} data={data} editable={canEdit(slot)} rowState={rowState[slot.id]} onSearch={(value) => setRowState((current) => ({ ...current, [slot.id]: { ...(current[slot.id] ?? { saving: false, message: '', error: '' }), search: value } }))} onSave={(value) => void saveAssignment(slot, value)} onRemove={() => setRemoveRoleId(slot.id)} removing={removeRoleId === slot.id} removingBusy={busyAction} onConfirmRemove={() => void confirmRemove(slot)} onCancelRemove={() => setRemoveRoleId(null)} />)}</div>
+          <div className="assignment-roles">{branch.roles.map((slot) => <AssignmentRole key={slot.id} slot={slot} data={data} editable={canEdit(slot)} rowState={rowState[slot.id]} onSave={(value) => void saveAssignment(slot, value)} onRemove={() => setRemoveRoleId(slot.id)} removing={removeRoleId === slot.id} removingBusy={busyAction} onConfirmRemove={() => void confirmRemove(slot)} onCancelRemove={() => setRemoveRoleId(null)} />)}</div>
         </div>)}
       </section>)}</div>
     </>}
   </section>
 }
 
-function AssignmentRole({ slot, data, editable, rowState, onSearch, onSave, onRemove, removing, removingBusy, onConfirmRemove, onCancelRemove }: {
-  slot: EventSlot; data: PageData; editable: boolean; rowState?: { saving: boolean; message: string; error: string; search: string }; onSearch: (value: string) => void; onSave: (volunteerId: string | null) => void; onRemove: () => void; removing: boolean; removingBusy: boolean; onConfirmRemove: () => void; onCancelRemove: () => void
+function AssignmentRole({ slot, data, editable, rowState, onSave, onRemove, removing, removingBusy, onConfirmRemove, onCancelRemove }: {
+  slot: EventSlot; data: PageData; editable: boolean; rowState?: { saving: boolean; message: string; error: string }; onSave: (volunteerId: string | null) => void; onRemove: () => void; removing: boolean; removingBusy: boolean; onConfirmRemove: () => void; onCancelRemove: () => void
 }) {
   const assignment = data.assignments.find((item) => item.slot_id === slot.id)
   const current = assignment ? data.volunteers.find((volunteer) => volunteer.id === assignment.volunteer_id) : undefined
   const tagName = data.tags.find((tag) => tag.id === slot.tag_id)?.name ?? 'unknown tag'
   const candidates = assignmentCandidates(data.volunteers, data.volunteerTags, slot.tag_id, assignment?.volunteer_id ?? null)
   const collisions = overlappingRoles(data.assignments, data.slots, slot.id)
-  const query = rowState?.search ?? ''
-  const shown = candidates.filter((volunteer) => volunteer.id === assignment?.volunteer_id || volunteer.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))
   const currentCollision = assignment ? collisions.get(assignment.volunteer_id) ?? [] : []
 
   return <article className="assignment-role-row" id={`event-role-${slot.id}`}>
     <div className="assignment-role-info"><strong>{slot.label}</strong>{slot.tag_id ? <span>{tagName}</span> : <span className="assignment-no-tag"><Link to="/structure">This role has no tag. Set one on the Structure page.</Link></span>}</div>
     {editable ? <div className="assignment-role-control">
-      <label className="visually-hidden" htmlFor={`search-${slot.id}`}>Search volunteers for {slot.label}</label><input id={`search-${slot.id}`} type="search" placeholder="Search volunteers" value={query} onChange={(event) => onSearch(event.target.value)} />
       <label className="visually-hidden" htmlFor={`volunteer-${slot.id}`}>Assign volunteer to {slot.label}</label>
       <select id={`volunteer-${slot.id}`} value={assignment?.volunteer_id ?? ''} disabled={rowState?.saving || (!candidates.length)} onChange={(event) => onSave(event.target.value || null)}>
         <option value="">{!slot.tag_id ? candidates.length ? 'Choose an active volunteer (no tag filter)' : 'No active volunteers available' : candidates.length ? 'Choose a volunteer…' : `No active volunteers have the tag ${tagName}`}</option>
-        {shown.map((volunteer) => {
+        {candidates.map((volunteer) => {
           const occupiedRoles = collisions.get(volunteer.id) ?? []
           return <option key={volunteer.id} value={volunteer.id} disabled={!data.event.allow_overlap && occupiedRoles.length > 0 && volunteer.id !== assignment?.volunteer_id}>{overlapOptionLabel(volunteer.name, occupiedRoles)}</option>
         })}

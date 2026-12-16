@@ -1,7 +1,8 @@
 import type { AuthChangeEvent, Session, User } from '@supabase/supabase-js'
 import { supabase } from '../supabase'
-import type { AppMembership, BackupData, ChurchTag, DuplicateEventsResult, EventSlot, MembershipMinistry, MembershipWithChurch, MinistryNode, NewMinistryNode, ScheduleEvent, ScheduleEventInput, ScheduleImageAssignment, ScheduleImageData, ScheduleImageEvent, ScheduleRangeData, SlotAssignmentWorkspace, StructureData, TeamData, TeamInvite, TeamMember, Volunteer, VolunteerImportRow, VolunteerImportSummary, VolunteerInput, VolunteerName, VolunteerTag, VolunteerWorkspace } from './types'
+import type { AppMembership, BackupData, ChurchTag, DuplicateEventsResult, EventAssignmentRow, EventSlot, MembershipMinistry, MembershipWithChurch, MinistryNode, NewMinistryNode, ScheduleEvent, ScheduleEventInput, ScheduleImageAssignment, ScheduleImageData, ScheduleImageEvent, ScheduleRangeData, SlotAssignmentWorkspace, StructureData, TeamData, TeamInvite, TeamMember, Volunteer, VolunteerImportRow, VolunteerImportSummary, VolunteerInput, VolunteerName, VolunteerTag, VolunteerWorkspace } from './types'
 import { appHashUrl } from './urls'
+import { persistAssignment } from './assignmentSave'
 
 function client() {
   if (!supabase) throw new Error('Supabase is not configured. Add the required environment values and restart the app.')
@@ -632,7 +633,7 @@ export async function loadScheduleRange(churchId: string, fromDate: string, toDa
 
 export async function loadSlotAssignmentWorkspace(churchId: string, eventId: string, membershipId: string | null): Promise<SlotAssignmentWorkspace> {
   const [assignments, volunteers, volunteerTags, ministries, nodes, tags] = await Promise.all([
-    loadPages<ScheduleImageAssignment>((from, to) => client().from('assignments').select('event_id, slot_id, volunteer_id').eq('event_id', eventId).order('slot_id').order('volunteer_id').range(from, to)),
+    loadPages<EventAssignmentRow>((from, to) => client().from('assignments').select('id, event_id, slot_id, volunteer_id').eq('event_id', eventId).order('slot_id').order('volunteer_id').range(from, to)),
     // Include inactive people so an existing assignment remains visible; the UI filters candidates.
     loadPages<Volunteer>((from, to) => client().from('volunteers').select('id, church_id, name, contact, notes, active').eq('church_id', churchId).order('name').order('id').range(from, to)),
     loadPages<VolunteerTag>((from, to) => client().from('volunteer_tags').select('volunteer_id, tag_id, church_id').eq('church_id', churchId).order('volunteer_id').order('tag_id').range(from, to)),
@@ -654,14 +655,26 @@ export async function loadAssignmentPageData(churchId: string, eventId: string, 
   return { event: eventResult.data as ScheduleEvent, slots, ...workspace }
 }
 
-export async function setSlotAssignment(churchId: string, eventId: string, slotId: string, volunteerId: string | null) {
-  const query = volunteerId
-    ? client().from('assignments').upsert({ event_id: eventId, slot_id: slotId, volunteer_id: volunteerId }, { onConflict: 'event_id,slot_id' })
-    : client().from('assignments').delete().eq('event_id', eventId).eq('slot_id', slotId)
-  const { error } = await query
-  if (error) throw error
+export async function setSlotAssignment(churchId: string, eventId: string, slotId: string, current: EventAssignmentRow | undefined, volunteerId: string | null) {
+  const saved = await persistAssignment({
+    update: async (id, values) => {
+      const { data, error } = await client().from('assignments').update(values).eq('id', id).select('id, event_id, slot_id, volunteer_id').single()
+      if (error) throw error
+      return data as EventAssignmentRow
+    },
+    insert: async (values) => {
+      const { data, error } = await client().from('assignments').insert(values).select('id, event_id, slot_id, volunteer_id').single()
+      if (error) throw error
+      return data as EventAssignmentRow
+    },
+    remove: async (id) => {
+      const { error } = await client().from('assignments').delete().eq('id', id)
+      if (error) throw error
+    },
+  }, { church_id: churchId, event_id: eventId, slot_id: slotId }, current, volunteerId)
   const { error: logError } = await client().from('activity_log').insert({ church_id: churchId, action: volunteerId ? 'assign' : 'unassign', entity: 'assignment', entity_id: slotId, details: { event_id: eventId, volunteer_id: volunteerId } })
   if (logError) throw logError
+  return saved
 }
 
 export async function previewMissingEventRoles(churchId: string, eventId: string) {

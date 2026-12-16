@@ -152,7 +152,7 @@ export type ScheduleRangeData = {
 }
 
 export type SlotAssignmentWorkspace = {
-  assignments: ScheduleImageAssignment[]
+  assignments: EventAssignmentRow[]
   volunteers: Volunteer[]
   volunteerTags: VolunteerTag[]
   ministryNodeIds: string[]
@@ -196,6 +196,10 @@ export type ScheduleImageAssignment = {
   event_id: string
   slot_id: string
   volunteer_id: string
+}
+
+export type EventAssignmentRow = ScheduleImageAssignment & {
+  id: string
 }
 
 export type VolunteerName = {
