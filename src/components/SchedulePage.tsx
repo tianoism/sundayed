@@ -439,9 +439,11 @@ function EventForm({ mode, churchId, initialDate, event, isAdmin, eventTypeOptio
   const canRetry = mode === 'create' && Boolean(seriesId) && failedDates.length > 0
   const inputsDisabled = busy || oneSaved || editingFrozen || !isAdmin
 
+
   return <div className="schedule-modal-backdrop" role="presentation">
     <aside ref={dialogRef} tabIndex={-1} className="event-editor" role="dialog" aria-modal="true" aria-labelledby="event-editor-heading">
       <div className="event-editor-heading"><div><p className="eyebrow">SCHEDULE</p><h2 id="event-editor-heading">{mode === 'edit' ? 'Edit event' : 'Create event'}</h2></div><button className="close-editor" type="button" aria-label="Close" onClick={onClose} disabled={busy}><StandardIcon name="close" /></button></div>
+      {mode === 'create' && structureLoading && <p className="structure-check-loading">Checking your church structure…</p>}
       {mode === 'create' && structureLoading && <p className="structure-check-loading">Checking your church structure…</p>}
       {mode === 'create' && !structureLoading && !hasSlots && <div className="no-event-slots"><p>This church has no roles in its structure yet. Add tagged roles before creating an event.</p><Link to="/structure">Go to Structure <DirectionalIcon /></Link></div>}
       {error && <p className="message error event-form-error" role="alert">{error}</p>}
