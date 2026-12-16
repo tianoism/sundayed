@@ -5,6 +5,7 @@ import { errorMessage, useAuth } from '../lib/AuthContext'
 import { assignmentCandidates, overlapOptionLabel, overlappingRoles } from '../lib/assignmentCandidates'
 import { isNodeWithinScope } from '../lib/ministryScope'
 import type { EventSlot, MinistryNode, ScheduleImageAssignment, Volunteer } from '../lib/types'
+import { DirectionalIcon } from './ui'
 
 type PageData = Awaited<ReturnType<typeof loadAssignmentPageData>>
 
@@ -131,11 +132,11 @@ export default function EventAssignmentsPage() {
   const returnToCalendar = `/schedule${month ? `?month=${month}` : ''}`
 
   if (loading && !data) return <section className="assignment-page"><div className="assignment-loading"><span className="loading-spinner" aria-hidden="true" /> Loading event assignments…</div></section>
-  if (loadError) return <section className="assignment-page"><Link className="text-link assignment-back" to={returnToCalendar}>← Back to calendar</Link><div className="message error" role="alert">{loadError}</div><button className="primary-button" type="button" onClick={() => void refresh()} disabled={loading}>Retry</button></section>
+  if (loadError) return <section className="assignment-page"><Link className="text-link assignment-back" to={returnToCalendar}><DirectionalIcon direction="left" /> Back to calendar</Link><div className="message error" role="alert">{loadError}</div><button className="primary-button" type="button" onClick={() => void refresh()} disabled={loading}>Retry</button></section>
   if (!data) return null
 
   return <section className="assignment-page">
-    <Link className="text-link assignment-back" to={returnToCalendar}>← Back to {formatMonth(data.event.event_date)}</Link>
+    <Link className="text-link assignment-back" to={returnToCalendar}><DirectionalIcon direction="left" /> Back to {formatMonth(data.event.event_date)}</Link>
     <header className="assignment-heading">
       <div><p className="eyebrow">EVENT ASSIGNMENTS</p><h1>{data.event.title}</h1><p>{formatLongDate(data.event.event_date)} · {data.event.start_time ? formatTime(data.event.start_time) : 'No start time'} · {data.event.allow_overlap ? 'Overlap allowed' : 'No overlap'}</p></div>
       <span className="assignment-filled-count">{filledCount} of {data.slots.length} roles filled</span>

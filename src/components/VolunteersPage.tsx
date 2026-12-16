@@ -7,6 +7,7 @@ import { useDialogAccessibility } from '../lib/useDialogAccessibility'
 import type { ChurchTag, Volunteer, VolunteerImportRow, VolunteerImportSummary, VolunteerInput, VolunteerWorkspace } from '../lib/types'
 import { formatName, hasDuplicateName, nameKey } from '../lib/formatName'
 import { duplicateNameMessage } from '../lib/nameErrors'
+import { DirectionalIcon, StandardIcon } from './ui'
 
 const emptyWorkspace: VolunteerWorkspace = { volunteers: [], tags: [], volunteerTags: [] }
 type StatusFilter = 'active' | 'inactive' | 'all'
@@ -206,23 +207,23 @@ export default function VolunteersPage() {
       </div>
 
       {error && <div className="message error volunteer-error" role="alert"><span>{error}</span><button type="button" className="inline-retry" onClick={() => void refresh()} disabled={loading}>Reload</button></div>}
-      {workspace.tags.length === 0 && <div className="volunteer-tags-note"><span aria-hidden="true">✳</span><p>No tags yet. An admin must create tags on the <Link to="/structure">Structure page</Link> first.</p></div>}
+      {workspace.tags.length === 0 && <div className="volunteer-tags-note"><StandardIcon name="sparkles" /><p>No tags yet. An admin must create tags on the <Link to="/structure">Structure page</Link> first.</p></div>}
 
       <section className="volunteer-list-card">
-        <div className="volunteer-list-heading"><div><h2>Masterlist</h2><p>{filteredVolunteers.length} shown <span>·</span> {workspace.volunteers.length} total</p></div><button className="refresh-volunteers" type="button" onClick={() => void refresh()} disabled={loading || busy}>{loading ? <><span className="loading-spinner" aria-hidden="true" />Refreshing</> : '↻ Refresh'}</button></div>
+        <div className="volunteer-list-heading"><div><h2>Masterlist</h2><p>{filteredVolunteers.length} shown <span>·</span> {workspace.volunteers.length} total</p></div><button className="refresh-volunteers" type="button" onClick={() => void refresh()} disabled={loading || busy}>{loading ? <><span className="loading-spinner" aria-hidden="true" />Refreshing</> : <><StandardIcon name="refresh" /> Refresh</>}</button></div>
         <div className="volunteer-filters">
-          <label className="volunteer-search"><span aria-hidden="true">⌕</span><input type="search" autoComplete="off" placeholder="Search name or contact" value={search} onChange={(event) => setSearch(event.target.value)} /></label>
+          <label className="volunteer-search"><StandardIcon name="search" /><input type="search" autoComplete="off" placeholder="Search name or contact" value={search} onChange={(event) => setSearch(event.target.value)} /></label>
           <label><span className="sr-only">Filter by tag</span><select value={tagFilter} onChange={(event) => setTagFilter(event.target.value)}><option value="">All tags</option>{workspace.tags.map((tag) => <option key={tag.id} value={tag.id}>{tag.name}</option>)}</select></label>
           <label><span className="sr-only">Filter by status</span><select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as StatusFilter)}><option value="active">Active</option><option value="inactive">Inactive</option><option value="all">All statuses</option></select></label>
         </div>
-        {loading && workspace.volunteers.length === 0 ? <div className="volunteer-loading"><span className="loading-mark">✳</span><p>Loading volunteers…</p></div> : filteredVolunteers.length === 0 ? <div className="volunteer-empty"><div className="empty-illustration" aria-hidden="true"><span>♧</span></div><h3>{workspace.volunteers.length === 0 ? 'No volunteers yet' : 'No volunteers match'}</h3><p>{workspace.volunteers.length === 0 ? 'Add a volunteer to start your church masterlist.' : 'Try changing your search or filters.'}</p>{workspace.volunteers.length === 0 && <button className="primary-button" type="button" onClick={() => setEditingVolunteer(null)}>Add a volunteer <span aria-hidden="true">→</span></button>}</div> : <>
-          <div className="volunteer-table-wrap"><table className="volunteer-table"><thead><tr><th>Name <span aria-hidden="true">↑</span></th><th>Contact</th><th>Tags</th><th>Status</th><th aria-label="Actions" /></tr></thead><tbody>{filteredVolunteers.map((volunteer) => <VolunteerTableRow key={volunteer.id} volunteer={volunteer} tagIds={tagIdsByVolunteer.get(volunteer.id) ?? []} tagById={tagById} onEdit={() => setEditingVolunteer(volunteer)} onDelete={() => setDeleteTarget(volunteer)} />)}</tbody></table></div>
+        {loading && workspace.volunteers.length === 0 ? <div className="volunteer-loading"><span className="loading-mark"><StandardIcon name="sparkles" /></span><p>Loading volunteers…</p></div> : filteredVolunteers.length === 0 ? <div className="volunteer-empty"><div className="empty-illustration"><StandardIcon name="users" size={24} /></div><h3>{workspace.volunteers.length === 0 ? 'No volunteers yet' : 'No volunteers match'}</h3><p>{workspace.volunteers.length === 0 ? 'Add a volunteer to start your church masterlist.' : 'Try changing your search or filters.'}</p>{workspace.volunteers.length === 0 && <button className="primary-button" type="button" onClick={() => setEditingVolunteer(null)}>Add a volunteer <DirectionalIcon /></button>}</div> : <>
+          <div className="volunteer-table-wrap"><table className="volunteer-table"><thead><tr><th>Name <StandardIcon name="sortUp" size={16} /></th><th>Contact</th><th>Tags</th><th>Status</th><th aria-label="Actions" /></tr></thead><tbody>{filteredVolunteers.map((volunteer) => <VolunteerTableRow key={volunteer.id} volunteer={volunteer} tagIds={tagIdsByVolunteer.get(volunteer.id) ?? []} tagById={tagById} onEdit={() => setEditingVolunteer(volunteer)} onDelete={() => setDeleteTarget(volunteer)} />)}</tbody></table></div>
           <div className="volunteer-cards">{filteredVolunteers.map((volunteer) => <VolunteerCard key={volunteer.id} volunteer={volunteer} tagIds={tagIdsByVolunteer.get(volunteer.id) ?? []} tagById={tagById} onEdit={() => setEditingVolunteer(volunteer)} onDelete={() => setDeleteTarget(volunteer)} />)}</div>
         </>}
       </section>
 
       <section className="csv-import-card">
-        <div className="csv-import-intro"><div><p className="eyebrow">BULK ADD</p><h2>Import from CSV</h2><p>Upload a spreadsheet with <strong>name, contact, notes, tags</strong>. Separate multiple tags with semicolons.</p></div><span className="csv-icon" aria-hidden="true">⇧</span></div>
+        <div className="csv-import-intro"><div><p className="eyebrow">BULK ADD</p><h2>Import from CSV</h2><p>Upload a spreadsheet with <strong>name, contact, notes, tags</strong>. Separate multiple tags with semicolons.</p></div><span className="csv-icon"><StandardIcon name="upload" size={20} /></span></div>
         <div className="csv-upload-row"><label className="secondary-button file-picker">Choose CSV file<input type="file" accept=".csv,text/csv" onChange={(event) => void handleCsvFile(event)} /></label>{csvFileName && <span className="csv-filename">{csvFileName}</span>}</div>
         {csvError && <p className="message error csv-error" role="alert">{csvError}</p>}
         {csvPreview && <div className="csv-preview">
@@ -233,7 +234,7 @@ export default function VolunteersPage() {
           {csvPreview.rows.length > 12 && <p className="preview-more">Showing first 12 of {csvPreview.rows.length} rows.</p>}
           {importUnknownTags.length > 0 && <p className="skip-unknown-note">Skipped unknown tags: {importUnknownTags.join(', ')}</p>}
           {importSummary && <div className="import-summary" role="status"><strong>Import finished.</strong> Created {importSummary.created}, skipped {importSummary.duplicates} duplicates, and found {importSummary.errors} rows with errors.{importSummary.tagsCreated > 0 ? ` Created ${importSummary.tagsCreated} missing tags.` : ''}{importSummary.unknownTagsSkipped.length > 0 ? ` Skipped unknown tags: ${importSummary.unknownTagsSkipped.join(', ')}.` : ''}</div>}
-          <button className="primary-button import-button" type="button" onClick={() => void importCsv()} disabled={importing || busy || csvPreview.createCount === 0}>{importing ? 'Importing…' : importSummary ? 'Import again' : 'Import volunteers'}<span aria-hidden="true">→</span></button>
+          <button className="primary-button import-button" type="button" onClick={() => void importCsv()} disabled={importing || busy || csvPreview.createCount === 0}>{importing ? 'Importing…' : importSummary ? 'Import again' : 'Import volunteers'}<DirectionalIcon /></button>
         </div>}
       </section>
 
@@ -311,7 +312,7 @@ function VolunteerEditor({ volunteer, tags, tagIds, volunteers, isAdmin, busy, o
 
   return <div className="volunteer-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) onClose() }}>
     <aside ref={dialogRef} tabIndex={-1} className="volunteer-editor" role="dialog" aria-modal="true" aria-labelledby="volunteer-editor-title">
-      <div className="editor-top"><div><p className="eyebrow">VOLUNTEER DETAILS</p><h2 id="volunteer-editor-title">{volunteer ? 'Edit volunteer' : 'Add volunteer'}</h2></div><button type="button" className="close-editor" aria-label="Close" onClick={onClose} disabled={busy}>×</button></div>
+      <div className="editor-top"><div><p className="eyebrow">VOLUNTEER DETAILS</p><h2 id="volunteer-editor-title">{volunteer ? 'Edit volunteer' : 'Add volunteer'}</h2></div><button type="button" className="close-editor" aria-label="Close" onClick={onClose} disabled={busy}><StandardIcon name="close" /></button></div>
       <form className="volunteer-form" onSubmit={(event) => void save(event)}>
         <label htmlFor="volunteer-name">Name <span>*</span></label><input id="volunteer-name" autoComplete="off" value={name} onChange={(event) => setName(event.target.value)} onBlur={(event) => setName(formatName(event.target.value))} maxLength={120} required autoFocus />
         {duplicate && <p className="inline-field-error" role="status">{duplicateNameMessage('volunteer', name)}</p>}
@@ -319,7 +320,7 @@ function VolunteerEditor({ volunteer, tags, tagIds, volunteers, isAdmin, busy, o
         <label htmlFor="volunteer-notes">Notes</label><textarea id="volunteer-notes" autoComplete="off" value={notes} onChange={(event) => setNotes(event.target.value)} rows={3} maxLength={2000} />
         <label className="active-toggle"><input type="checkbox" checked={active} onChange={(event) => setActive(event.target.checked)} /><span className="toggle-track" /><span>Active volunteer</span></label>
         <div className="form-tag-heading"><label>Tags</label><span>{selected.size} selected</span></div>
-        <label className="tag-search"><span aria-hidden="true">⌕</span><input type="search" autoComplete="off" placeholder="Find a tag" value={tagSearch} onChange={(event) => setTagSearch(event.target.value)} /></label>
+        <label className="tag-search"><StandardIcon name="search" /><input type="search" autoComplete="off" placeholder="Find a tag" value={tagSearch} onChange={(event) => setTagSearch(event.target.value)} /></label>
         {tags.length === 0 ? <p className="form-no-tags">No tags available. An admin can create tags on the <Link to="/structure">Structure page</Link>.</p> : <div className="form-tag-list">{filteredTags.length ? filteredTags.map((tag) => <label key={tag.id} className="form-tag-option"><input type="checkbox" checked={selected.has(tag.id)} onChange={() => toggleTag(tag.id)} /><span className="checkmark" aria-hidden="true" />{tag.name}</label>) : <p className="form-no-tags">No tags match that search.</p>}</div>}
         {isAdmin && <div className="shortcut-tag-form"><input autoComplete="off" aria-label="New tag" value={newTagName} onChange={(event) => setNewTagName(event.target.value)} onBlur={(event) => setNewTagName(formatName(event.target.value))} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); void addTag() } }} placeholder="Create a tag…" maxLength={60} /><button type="button" onClick={() => void addTag()} disabled={tagSaving || busy || !newTagName.trim() || duplicateTag}>{tagSaving ? 'Adding…' : 'Create tag'}</button></div>}
         {duplicateTag && <p className="inline-field-error" role="status">{duplicateNameMessage('tag', newTagName)}</p>}
@@ -333,7 +334,7 @@ function VolunteerEditor({ volunteer, tags, tagIds, volunteers, isAdmin, busy, o
 function DeleteVolunteerPanel({ volunteer, busy, onClose, onInactive, onDelete }: { volunteer: Volunteer; busy: boolean; onClose: () => void; onInactive: () => void; onDelete: () => void }) {
   const dialogRef = useDialogAccessibility<HTMLElement>(onClose)
   return <div className="volunteer-modal-backdrop" role="presentation"><section ref={dialogRef} tabIndex={-1} className="delete-volunteer-panel" role="dialog" aria-modal="true" aria-labelledby="delete-volunteer-title">
-    <div className="editor-top"><div><p className="eyebrow">REMOVE VOLUNTEER</p><h2 id="delete-volunteer-title">Delete {volunteer.name}?</h2></div><button type="button" className="close-editor" aria-label="Close" onClick={onClose} disabled={busy}>×</button></div>
+    <div className="editor-top"><div><p className="eyebrow">REMOVE VOLUNTEER</p><h2 id="delete-volunteer-title">Delete {volunteer.name}?</h2></div><button type="button" className="close-editor" aria-label="Close" onClick={onClose} disabled={busy}><StandardIcon name="close" /></button></div>
     <p>We recommend marking this volunteer <strong>Inactive</strong> instead. Deleting also removes the volunteer’s future and past assignments.</p>
     <div className="delete-volunteer-actions"><button type="button" className="secondary-button" onClick={onInactive} disabled={busy}>{busy ? 'Saving…' : 'Mark inactive'}</button><button type="button" className="danger-button" onClick={onDelete} disabled={busy}>{busy ? 'Deleting…' : 'Delete anyway'}</button></div>
   </section></div>

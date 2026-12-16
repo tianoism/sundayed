@@ -5,6 +5,7 @@ import { errorMessage, useAuth } from '../lib/AuthContext'
 import { drawScheduleImage, waitForScheduleFonts, type ScheduleImageModel } from '../lib/scheduleImage'
 import { filterRowsByBranch, splitScheduleGroupLabel } from '../lib/scheduleImageRows'
 import type { EventSlot, ScheduleImageData, ScheduleImageEvent } from '../lib/types'
+import { DirectionalIcon, StandardIcon } from './ui'
 
 type ViewMode = 'all' | 'ministry' | 'branch' | 'event'
 type ImageRow = { key: string; ministryId: string | null; ministryName: string; ministryOrder: number[]; sortOrder: number[]; branchPath: string; branchIds: string[]; label: string }
@@ -133,11 +134,11 @@ export default function ScheduleImagePage() {
     <section className="schedule-image-page">
       <div className="schedule-image-page-heading">
         <div><p className="eyebrow"><span className="eyebrow-dot" /> SHARE YOUR MONTH</p><h1>Schedule image</h1><p>Make a clear, shareable view of your volunteer schedule.</p></div>
-        <Link className="secondary-button back-to-schedule" to="/schedule">← Back to Schedule</Link>
+        <Link className="secondary-button back-to-schedule" to="/schedule"><DirectionalIcon direction="left" /> Back to Schedule</Link>
       </div>
 
       <section className="schedule-image-controls">
-        <div className="image-month-controls"><button type="button" aria-label="Previous month" onClick={() => changeMonth(-1)}>‹</button><h2>{formatMonth(month.year, month.month)}</h2><button type="button" aria-label="Next month" onClick={() => changeMonth(1)}>›</button><button type="button" className="image-today-button" onClick={goToday}>Today</button></div>
+        <div className="image-month-controls"><button type="button" aria-label="Previous month" onClick={() => changeMonth(-1)}><DirectionalIcon direction="previous" /></button><h2>{formatMonth(month.year, month.month)}</h2><button type="button" aria-label="Next month" onClick={() => changeMonth(1)}><DirectionalIcon direction="next" /></button><button type="button" className="image-today-button" onClick={goToday}>Today</button></div>
         <div className="image-view-controls">
           <label>View<select value={mode} onChange={(event) => setMode(event.target.value as ViewMode)}><option value="all">All ministries</option><option value="ministry">By ministry</option><option value="branch">By branch</option><option value="event">By event</option></select></label>
           {mode === 'ministry' && <label>Ministry<select value={effectiveMinistryId} onChange={(event) => setMinistryId(event.target.value)}><option value="">Choose ministry…</option>{monthMinistries.map((ministry) => <option key={ministry.id} value={ministry.id}>{ministry.name}</option>)}</select></label>}
@@ -149,7 +150,7 @@ export default function ScheduleImagePage() {
       </section>
 
       {error && <div className="message error schedule-image-error" role="alert"><span>{error}</span><button className="inline-retry" type="button" onClick={() => void load()} disabled={loading}>Retry</button></div>}
-      {loading ? <div className="schedule-image-loading"><span className="loading-mark">✳</span><p>Loading this month’s events, roles, and assignments…</p></div> : !parts.length ? <div className="schedule-image-empty"><div className="empty-illustration" aria-hidden="true"><span>▤</span></div><h2>No schedule to show</h2><p>{emptyMessage}</p><Link className="primary-button" to="/schedule">Back to Schedule <span aria-hidden="true">→</span></Link></div> : <div className="schedule-image-previews">{parts.map((part) => <ScheduleImagePreview key={`${part.index}-${viewTitle}`} model={part.model} monthKey={monthKey} viewMode={mode} partNumber={parts.length > 1 ? part.index + 1 : null} />)}</div>}
+      {loading ? <div className="schedule-image-loading"><span className="loading-mark"><StandardIcon name="sparkles" /></span><p>Loading this month’s events, roles, and assignments…</p></div> : !parts.length ? <div className="schedule-image-empty"><div className="empty-illustration" aria-hidden="true"><StandardIcon name="table" size={24} /></div><h2>No schedule to show</h2><p>{emptyMessage}</p><Link className="primary-button" to="/schedule">Back to Schedule <DirectionalIcon /></Link></div> : <div className="schedule-image-previews">{parts.map((part) => <ScheduleImagePreview key={`${part.index}-${viewTitle}`} model={part.model} monthKey={monthKey} viewMode={mode} partNumber={parts.length > 1 ? part.index + 1 : null} />)}</div>}
     </section>
   )
 }

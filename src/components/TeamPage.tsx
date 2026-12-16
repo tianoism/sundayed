@@ -10,6 +10,7 @@ import {
 import { errorMessage, useAuth } from '../lib/AuthContext'
 import type { MinistryNode, TeamData, TeamInvite, TeamMember } from '../lib/types'
 import { inviteUrl } from '../lib/urls'
+import { DirectionalIcon, StandardIcon } from './ui'
 
 const emptyTeam: TeamData = { members: [], assignments: [], invites: [], nodes: [] }
 
@@ -131,15 +132,15 @@ export default function TeamPage() {
   const pendingInvites = data.invites.filter((invite) => invite.status === 'pending')
   const pastInvites = data.invites.filter((invite) => invite.status !== 'pending')
 
-  if (loading && data.members.length === 0) return <section className="team-loading"><span className="loading-mark">✳</span><p>Loading your team…</p></section>
+  if (loading && data.members.length === 0) return <section className="team-loading"><span className="loading-mark"><StandardIcon name="sparkles" /></span><p>Loading your team…</p></section>
 
   return (
     <section className="team-page">
       <div className="team-heading">
         <div><p className="eyebrow"><span className="eyebrow-dot" /> YOUR COMMUNITY</p><h1>Team</h1><p>People serving together at your church.</p></div>
-        <button className="secondary-button refresh-team" type="button" onClick={() => void refresh()} disabled={loading || busy}><span aria-hidden="true">↻</span> {loading ? 'Refreshing…' : 'Refresh'}</button>
+        <button className="secondary-button refresh-team" type="button" onClick={() => void refresh()} disabled={loading || busy}><StandardIcon name="refresh" /> {loading ? 'Refreshing…' : 'Refresh'}</button>
       </div>
-      {!isAdmin && <div className="readonly-note"><span aria-hidden="true">◉</span> You can view your church team. Only admins can invite or manage members.</div>}
+      {!isAdmin && <div className="readonly-note"><StandardIcon name="eye" /> You can view your church team. Only admins can invite or manage members.</div>}
       {error && <div className="message error team-error" role="alert">{error}</div>}
 
       <section className="team-card members-card">
@@ -162,7 +163,7 @@ export default function TeamPage() {
       {isAdmin && <div className="team-admin-grid">
         <section className="team-card invite-card">
           <div className="team-card-heading"><div><p className="eyebrow">GROW YOUR TEAM</p><h2>Invite a head</h2></div><span className="leader-role-fixed">HEAD</span></div>
-          {data.nodes.length === 0 && <p className="no-structure-note">Create ministries and branches before inviting a head. <Link to="/structure">Go to Structure <span aria-hidden="true">→</span></Link></p>}
+          {data.nodes.length === 0 && <p className="no-structure-note">Create ministries and branches before inviting a head. <Link to="/structure">Go to Structure <DirectionalIcon /></Link></p>}
           <form className="team-invite-form" onSubmit={handleInvite}>
             <fieldset disabled={busy || data.nodes.length === 0}>
               <label htmlFor="invite-email">Email address</label>
@@ -171,7 +172,7 @@ export default function TeamPage() {
               <TreeChecklist nodes={data.nodes} selected={selectedInviteNodes} setSelected={setSelectedInviteNodes} disabled={busy} />
               {selectedInviteNodes.size === 0 && <p className="scope-required-note">Select at least one ministry or branch.</p>}
               {inviteError && <p className="message error invite-error" role="alert">{inviteError}</p>}
-              <button className="primary-button invite-submit" type="submit">{busy ? 'Creating invite…' : 'Create invite'}<span aria-hidden="true">→</span></button>
+              <button className="primary-button invite-submit" type="submit">{busy ? 'Creating invite…' : 'Create invite'}<DirectionalIcon /></button>
             </fieldset>
           </form>
           <p className="no-email-note">No email is sent by Sundayed. You’ll share the invite link yourself.</p>
@@ -243,7 +244,7 @@ function TreeChecklist({ nodes, selected, setSelected, disabled }: { nodes: Mini
     const level = node.parent_id === null ? 'Ministry' : 'Branch'
     return <div className="scope-tree-item" key={node.id}>
       <div className="scope-tree-row" style={{ '--scope-depth': Math.min(depth, 6) } as React.CSSProperties}>
-        <button className="scope-expand" type="button" aria-label={`${isExpanded ? 'Collapse' : 'Expand'} ${node.name}`} aria-expanded={descendants.length ? isExpanded : undefined} onClick={() => setExpanded((current) => { const next = new Set(current); if (next.has(node.id)) next.delete(node.id); else next.add(node.id); return next })} disabled={disabled || !descendants.length}>{descendants.length ? isExpanded ? '⌄' : '›' : <span />}</button>
+        <button className="scope-expand" type="button" aria-label={`${isExpanded ? 'Collapse' : 'Expand'} ${node.name}`} aria-expanded={descendants.length ? isExpanded : undefined} onClick={() => setExpanded((current) => { const next = new Set(current); if (next.has(node.id)) next.delete(node.id); else next.add(node.id); return next })} disabled={disabled || !descendants.length}>{descendants.length ? <DirectionalIcon direction={isExpanded ? 'down' : 'next'} /> : <span />}</button>
         <label className={`scope-checklist-node ${covering ? 'scope-covered' : ''}`}>
           <input type="checkbox" checked={checked} disabled={disabled || Boolean(covering)} onChange={() => toggle(node.id)} />
           <span className="checkmark" aria-hidden="true" /><span className="scope-node-name">{node.name}</span><small className={`scope-level scope-${level.toLowerCase()}`}>{level}</small>

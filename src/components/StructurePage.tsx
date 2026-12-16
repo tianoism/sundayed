@@ -16,6 +16,7 @@ import type { ChurchTag, MinistryNode, StructureData } from '../lib/types'
 import { structureLevel } from '../lib/structureLevel'
 import { formatName, hasDuplicateName, nameKey } from '../lib/formatName'
 import { duplicateNameMessage } from '../lib/nameErrors'
+import { DirectionalIcon, StandardIcon } from './ui'
 import { expandableNodeIds, reconcileExpandedNodes } from '../lib/structureExpansion'
 
 export default function StructurePage() {
@@ -186,7 +187,7 @@ export default function StructurePage() {
     return map
   }, [data.nodes])
 
-  if (loading && data.tags.length === 0 && data.nodes.length === 0) return <section className="structure-loading"><span className="loading-mark">✳</span><p>Loading your church structure…</p></section>
+  if (loading && data.tags.length === 0 && data.nodes.length === 0) return <section className="structure-loading"><span className="loading-mark"><StandardIcon name="sparkles" /></span><p>Loading your church structure…</p></section>
 
   return (
     <section className="structure-page">
@@ -196,7 +197,7 @@ export default function StructurePage() {
       </div>
       {notice && <p className="message success structure-added-notice" role="status" aria-live="polite">{notice}</p>}
 
-      {!isAdmin && <div className="readonly-note"><span aria-hidden="true">◉</span> You can view your church structure. Only admins can make changes.</div>}
+      {!isAdmin && <div className="readonly-note"><StandardIcon name="eye" /> You can view your church structure. Only admins can make changes.</div>}
       {error && <div className="message error structure-error" role="alert"><span>{error}</span><button type="button" className="inline-retry" onClick={() => void refresh()} disabled={loading}>Reload</button></div>}
 
       <div className="structure-layout">
@@ -211,7 +212,7 @@ export default function StructurePage() {
               <div className="empty-illustration" aria-hidden="true"><span>⌘</span><i /><i /><i /></div>
               <h3>Your structure starts here</h3>
               <p>Add a ministry and build it out, or use a ready-made example.</p>
-              {isAdmin && <div className="empty-actions"><button className="primary-button" type="button" onClick={() => setAddingMinistry(true)} disabled={busy}>Add your first ministry <span aria-hidden="true">→</span></button><button className="secondary-button" type="button" onClick={() => void startExample()} disabled={busy}>{busy ? 'Creating example…' : 'Start with an example'}<span aria-hidden="true">→</span></button></div>}
+              {isAdmin && <div className="empty-actions"><button className="primary-button" type="button" onClick={() => setAddingMinistry(true)} disabled={busy}>Add your first ministry <DirectionalIcon /></button><button className="secondary-button" type="button" onClick={() => void startExample()} disabled={busy}>{busy ? 'Creating example…' : 'Start with an example'}<DirectionalIcon /></button></div>}
             </div>
           ) : data.nodes.length > 0 ? (
             <div className="tree-list">
@@ -243,7 +244,7 @@ function TagsPanel({ tags, nodes, isAdmin, busy, tagName, setTagName, tagDuplica
         const isConfirming = confirmDeleteId === tag.id
         const duplicate = hasDuplicateName(editName, tags, tag.id)
         return <li key={tag.id} className="tag-row">
-          {isEditing && isAdmin ? <form className="tag-edit-form" onSubmit={(event) => { event.preventDefault(); void onRename(tag, formatName(editName)).then((saved) => { if (saved) setEditingId(null) }) }}><input autoComplete="off" aria-label={`Rename ${tag.name}`} value={editName} onChange={(event) => setEditName(event.target.value)} onBlur={(event) => setEditName(formatName(event.target.value))} maxLength={60} required autoFocus /><button type="submit" aria-label="Save tag name" disabled={busy || duplicate}>✓</button><button type="button" aria-label="Cancel rename" onClick={() => setEditingId(null)}>×</button>{duplicate && <p className="inline-field-error" role="status">{duplicateNameMessage('tag', editName)}</p>}</form> : <><span className="tag-dot" /><span className="tag-name">{tag.name}</span><span className="tag-usage">{slots}</span>{isAdmin && <div className="tag-actions"><button type="button" aria-label={`Rename ${tag.name}`} title="Rename tag" onClick={() => { setEditingId(tag.id); setEditName(tag.name); setConfirmDeleteId(null) }} disabled={busy}>✎</button><button type="button" aria-label={`Delete ${tag.name}`} title="Delete tag" onClick={() => { setConfirmDeleteId(tag.id); setEditingId(null) }} disabled={busy}>×</button></div>}</>}
+          {isEditing && isAdmin ? <form className="tag-edit-form" onSubmit={(event) => { event.preventDefault(); void onRename(tag, formatName(editName)).then((saved) => { if (saved) setEditingId(null) }) }}><input autoComplete="off" aria-label={`Rename ${tag.name}`} value={editName} onChange={(event) => setEditName(event.target.value)} onBlur={(event) => setEditName(formatName(event.target.value))} maxLength={60} required autoFocus /><button type="submit" aria-label="Save tag name" disabled={busy || duplicate}><StandardIcon name="check" /></button><button type="button" aria-label="Cancel rename" onClick={() => setEditingId(null)}><StandardIcon name="close" /></button>{duplicate && <p className="inline-field-error" role="status">{duplicateNameMessage('tag', editName)}</p>}</form> : <><span className="tag-dot" /><span className="tag-name">{tag.name}</span><span className="tag-usage">{slots}</span>{isAdmin && <div className="tag-actions"><button type="button" aria-label={`Rename ${tag.name}`} title="Rename tag" onClick={() => { setEditingId(tag.id); setEditName(tag.name); setConfirmDeleteId(null) }} disabled={busy}><StandardIcon name="edit" /></button><button type="button" aria-label={`Delete ${tag.name}`} title="Delete tag" onClick={() => { setConfirmDeleteId(tag.id); setEditingId(null) }} disabled={busy}><StandardIcon name="close" /></button></div>}</>}
           {isConfirming && isAdmin && <div className="confirm-inline"><p>Delete <strong>{tag.name}</strong>? Roles using it will lose their tag.</p><div><button type="button" className="danger-button" onClick={() => void onDelete(tag).then((deleted) => { if (deleted) setConfirmDeleteId(null) })} disabled={busy}>Delete tag</button><button type="button" className="cancel-button" onClick={() => setConfirmDeleteId(null)} disabled={busy}>Cancel</button></div></div>}
         </li>
       })}</ul>}
@@ -337,22 +338,22 @@ function TreeNode({ node, depth, siblings, siblingIndex, nodes, childrenByParent
     <div className={`tree-row ${isSlot ? 'tree-slot' : 'tree-group'}`} style={{ '--tree-indent': `${Math.min(depth, 4) * 12}px` } as React.CSSProperties}>
       <div className="tree-main">
         <button type="button" className={`tree-expander ${children.length ? '' : 'tree-expander-empty'}`} aria-label={`${isExpanded ? 'Collapse' : 'Expand'} ${node.name}`} aria-expanded={children.length ? isExpanded : undefined} onClick={() => children.length && onToggle(node.id)} disabled={!children.length}>
-          {children.length ? (isExpanded ? '⌄' : '›') : <span />}
+          {children.length ? <DirectionalIcon direction={isExpanded ? 'down' : 'next'} /> : <span />}
         </button>
-        {editing && isAdmin ? <form className="tree-rename-form" onSubmit={(event) => void saveRename(event)}><input autoComplete="off" aria-label={`Rename ${node.name}`} value={editName} onChange={(event) => setEditName(event.target.value)} onBlur={(event) => setEditName(formatName(event.target.value))} maxLength={100} required autoFocus /><button type="submit" aria-label="Save node name" title="Save name" disabled={busy || renameDuplicate}>✓</button><button type="button" aria-label="Cancel rename" title="Cancel rename" onClick={() => { setEditing(false); setEditName(node.name) }}>×</button></form> : <span className="tree-name" title={node.name}>{node.name}</span>}
+        {editing && isAdmin ? <form className="tree-rename-form" onSubmit={(event) => void saveRename(event)}><input autoComplete="off" aria-label={`Rename ${node.name}`} value={editName} onChange={(event) => setEditName(event.target.value)} onBlur={(event) => setEditName(formatName(event.target.value))} maxLength={100} required autoFocus /><button type="submit" aria-label="Save node name" title="Save name" disabled={busy || renameDuplicate}><StandardIcon name="check" /></button><button type="button" aria-label="Cancel rename" title="Cancel rename" onClick={() => { setEditing(false); setEditName(node.name) }}><StandardIcon name="close" /></button></form> : <span className="tree-name" title={node.name}>{node.name}</span>}
         <span className={`structure-level-pill level-${level.toLowerCase()}`}>{level}</span>
         {isSlot ? <select className="node-tag-select" aria-label={`Change ${node.name} tag`} title={`Tag: ${tags.find((tag) => tag.id === node.tag_id)?.name ?? 'Tag unavailable'}`} value={node.tag_id ?? ''} disabled={!isAdmin || busy} onChange={(event) => void onTagChange(node, event.target.value || null)}><option value="">{node.tag_id ? 'Clear tag' : 'Choose a tag'}</option>{tags.map((tag) => <option key={tag.id} value={tag.id}>{tag.name}</option>)}</select> : null}
         {!isSlot && depth > 0 && children.length === 0 && isAdmin && tags.length > 0 && <select className="node-tag-select" aria-label={`Choose a tag to make ${node.name} a role`} title="Choose a tag to make this branch a role" value="" disabled={busy} onChange={(event) => { if (event.target.value) void onTagChange(node, event.target.value) }}><option value="">Choose a tag</option>{tags.map((tag) => <option key={tag.id} value={tag.id}>{tag.name}</option>)}</select>}
       </div>
       {isAdmin && <div className="node-actions">
         {!isSlot && <div className="node-menu-wrap">
-          <button ref={addButtonRef} type="button" className="node-icon-button node-add-button" aria-label={`Add under ${node.name}`} aria-haspopup="menu" aria-expanded={openMenu === 'add'} title={depth === 0 ? 'Add branch' : 'Add role or sub-branch'} onClick={() => setOpenMenu((menu) => menu === 'add' ? null : 'add')} disabled={busy}>Add <span aria-hidden="true">⌄</span></button>
+          <button ref={addButtonRef} type="button" className="node-icon-button node-add-button" aria-label={`Add under ${node.name}`} aria-haspopup="menu" aria-expanded={openMenu === 'add'} title={depth === 0 ? 'Add branch' : 'Add role or sub-branch'} onClick={() => setOpenMenu((menu) => menu === 'add' ? null : 'add')} disabled={busy}>Add <DirectionalIcon direction="down" size={16} /></button>
           {openMenu === 'add' && <div className="node-action-menu" role="menu" ref={menuRef} onKeyDown={handleMenuKeyDown}>
             {depth === 0 ? <button type="button" role="menuitem" onClick={() => chooseAdd('branch')}>Add branch</button> : <><button type="button" role="menuitem" onClick={() => chooseAdd('role')}>Add role</button><button type="button" role="menuitem" onClick={() => chooseAdd('branch')}>Add sub-branch</button><button type="button" role="menuitem" onClick={() => chooseAdd('several')}>Add several roles</button></>}
           </div>}
         </div>}
-        <button type="button" className="node-icon-button" title={siblingIndex === 0 ? 'Move up unavailable: first sibling' : 'Move up'} aria-label={`Move ${node.name} up`} onClick={() => void onMove(siblings[siblingIndex - 1], node)} disabled={busy || siblingIndex === 0}>↑</button>
-        <button type="button" className="node-icon-button" title={siblingIndex === siblings.length - 1 ? 'Move down unavailable: last sibling' : 'Move down'} aria-label={`Move ${node.name} down`} onClick={() => void onMove(node, siblings[siblingIndex + 1])} disabled={busy || siblingIndex === siblings.length - 1}>↓</button>
+        <button type="button" className="node-icon-button" title={siblingIndex === 0 ? 'Move up unavailable: first sibling' : 'Move up'} aria-label={`Move ${node.name} up`} onClick={() => void onMove(siblings[siblingIndex - 1], node)} disabled={busy || siblingIndex === 0}><StandardIcon name="moveUp" /></button>
+        <button type="button" className="node-icon-button" title={siblingIndex === siblings.length - 1 ? 'Move down unavailable: last sibling' : 'Move down'} aria-label={`Move ${node.name} down`} onClick={() => void onMove(node, siblings[siblingIndex + 1])} disabled={busy || siblingIndex === siblings.length - 1}><StandardIcon name="moveDown" /></button>
         <div className="node-menu-wrap">
           <button ref={moreButtonRef} type="button" className="node-icon-button" aria-label={`More actions for ${node.name}`} aria-haspopup="menu" aria-expanded={openMenu === 'more'} title="More actions" onClick={() => setOpenMenu((menu) => menu === 'more' ? null : 'more')} disabled={busy}>•••</button>
           {openMenu === 'more' && <div className="node-action-menu node-more-menu" role="menu" ref={menuRef} onKeyDown={handleMenuKeyDown}><button type="button" role="menuitem" onClick={() => { closeMenu(); setEditName(node.name); setEditing(true) }}>Rename</button><button type="button" role="menuitem" onClick={() => { closeMenu(); setConfirmDelete((open) => !open); setAddingChild(null); setAddingSlots(false) }}>Delete</button></div>}

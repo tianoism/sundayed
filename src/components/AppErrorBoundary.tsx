@@ -1,4 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react'
+import { StandardIcon } from './ui'
 
 type Props = { children: ReactNode }
 type State = { failed: boolean }
@@ -15,7 +16,7 @@ export default class AppErrorBoundary extends Component<Props, State> {
   }
 
   render() {
-    if (this.state.failed) return <main className="error-boundary-screen"><section className="home-card"><div className="home-icon" aria-hidden="true">✳</div><p className="eyebrow">SUNDAYED</p><h1>Something went wrong.</h1><p className="home-email">Please reload the app and try again.</p><button className="primary-button centered-button" type="button" onClick={() => window.location.reload()}>Reload Sundayed<span aria-hidden="true">↻</span></button></section></main>
+    if (this.state.failed) return <main className="error-boundary-screen"><section className="home-card"><div className="home-icon"><StandardIcon name="sparkles" size={22} /></div><p className="eyebrow">SUNDAYED</p><h1>Something went wrong.</h1><p className="home-email">Please reload the app and try again.</p><button className="primary-button centered-button" type="button" onClick={() => window.location.reload()}>Reload Sundayed<StandardIcon name="refresh" /></button></section></main>
     return this.props.children
   }
 }

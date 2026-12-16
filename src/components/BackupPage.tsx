@@ -3,6 +3,7 @@ import { Link, Navigate } from 'react-router-dom'
 import { loadBackupData } from '../lib/api'
 import { errorMessage, useAuth } from '../lib/AuthContext'
 import type { BackupData } from '../lib/types'
+import { DirectionalIcon, StandardIcon } from './ui'
 
 type BackupFile = { name: string; rows: string[][] }
 
@@ -41,14 +42,14 @@ export default function BackupPage() {
   }
 
   return <section className="backup-page">
-    <div className="backup-heading"><div><p className="eyebrow"><span className="eyebrow-dot" /> YOUR CHURCH</p><h1>Data backup</h1><p>Download a private copy of your church data.</p></div><Link className="secondary-button" to="/schedule">← Schedule</Link></div>
+    <div className="backup-heading"><div><p className="eyebrow"><span className="eyebrow-dot" /> YOUR CHURCH</p><h1>Data backup</h1><p>Download a private copy of your church data.</p></div><Link className="secondary-button" to="/schedule"><DirectionalIcon direction="left" /> Schedule</Link></div>
     <article className="backup-card">
-      <div className="backup-card-icon" aria-hidden="true">↓</div>
+      <div className="backup-card-icon"><StandardIcon name="download" /></div>
       <h2>Full data backup</h2>
       <p>The ZIP includes volunteers, tags, structure, events, assignments, and member ministry access.</p>
       <p className="backup-privacy-note">Keep this file private. It contains names and contact details of your volunteers.</p>
       {error && <p className="message error" role="alert">{error}</p>}
-      <button className="primary-button" type="button" onClick={() => void downloadBackup()} disabled={loading || !church}>{loading ? 'Preparing backup…' : 'Download backup (.zip)'}<span aria-hidden="true">↓</span></button>
+      <button className="primary-button" type="button" onClick={() => void downloadBackup()} disabled={loading || !church}>{loading ? 'Preparing backup…' : 'Download backup (.zip)'}<StandardIcon name="download" /></button>
       {loading && <p className="backup-loading" role="status"><span className="loading-spinner" aria-hidden="true" /> Loading all records and building the ZIP…</p>}
       {summary && <div className="backup-summary" role="status"><strong>Backup downloaded</strong><p>Rows included:</p><ul>{summary.map((file) => <li key={file.name}><span>{file.name}</span><span>{file.rows.length - 1}</span></li>)}</ul></div>}
     </article>

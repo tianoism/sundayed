@@ -12,6 +12,7 @@ import ScheduleImagePage from './components/ScheduleImagePage'
 import BackupPage from './components/BackupPage'
 import { supabase } from './supabase'
 import DisplayMenu from './components/DisplayMenu'
+import { Badge, Button, DirectionalIcon, FormField, IconButton, StandardIcon } from './components/ui'
 
 function App() {
   const { authLoading, user, membership, passwordRecovery } = useAuth()
@@ -148,23 +149,20 @@ function AuthPage({ mode, enabled }: { mode: 'login' | 'signup'; enabled: boolea
           <p>{isSignup ? 'Start with your email and a password.' : 'Sign in to pick up where you left off.'}</p>
         </div>
         <form className="auth-form" onSubmit={handleSubmit}>
-          <label htmlFor={`${mode}-email`}>Email address</label>
-          <input id={`${mode}-email`} type="email" autoComplete="off" placeholder="you@example.com" value={email} onChange={(event) => setEmail(event.target.value)} required />
-          <label htmlFor={`${mode}-password`}>Password</label>
-          <input id={`${mode}-password`} type="password" autoComplete={isSignup ? 'new-password' : 'current-password'} placeholder={isSignup ? 'At least 8 characters' : 'Enter your password'} minLength={isSignup ? 8 : undefined} value={password} onChange={(event) => setPassword(event.target.value)} required />
-          {isSignup && <small className="password-hint">Use at least 8 characters.</small>}
+          <FormField label="Email address" htmlFor={`${mode}-email`}><input id={`${mode}-email`} type="email" autoComplete="off" placeholder="you@example.com" value={email} onChange={(event) => setEmail(event.target.value)} required /></FormField>
+          <FormField label="Password" htmlFor={`${mode}-password`} hint={isSignup ? 'Use at least 8 characters.' : undefined}><input id={`${mode}-password`} type="password" autoComplete={isSignup ? 'new-password' : 'current-password'} placeholder={isSignup ? 'At least 8 characters' : 'Enter your password'} minLength={isSignup ? 8 : undefined} value={password} onChange={(event) => setPassword(event.target.value)} required /></FormField>
           {error && <p className="message error" role="alert">{error}</p>}
           {notice && <p className="message success" role="status">{notice}</p>}
-          <button className="primary-button" type="submit" disabled={!enabled || submitting}>
-            {submitting ? 'Please wait…' : isSignup ? 'Create account' : 'Sign in'}<span aria-hidden="true">→</span>
-          </button>
+          <Button className="primary-button" type="submit" disabled={!enabled || submitting}>
+            {submitting ? 'Please wait…' : isSignup ? 'Create account' : 'Sign in'}<StandardIcon name="arrowRight" />
+          </Button>
         </form>
         {!isSignup && <Link className="forgot-password-link" to="/forgot-password">Forgot password?</Link>}
         <p className="switch-mode">
           {isSignup ? 'Already have an account?' : 'New to Sundayed?'}{' '}
           <Link to={isSignup ? '/login' : '/signup'} state={location.state}>{isSignup ? 'Sign in' : 'Create an account'}</Link>
         </p>
-        <div className="privacy-note"><span aria-hidden="true">✳</span> A quieter corner of the internet, just for your community.</div>
+        <div className="privacy-note"><StandardIcon name="sparkles" /> A quieter corner of the internet, just for your community.</div>
       </div>
     </section>
   )
@@ -192,7 +190,7 @@ function ForgotPasswordPage({ enabled }: { enabled: boolean }) {
     <div className="form-heading"><span className="mobile-brand"><span className="brand-mark">s</span> sundayed</span><h2>Reset your password</h2><p>We’ll send a recovery link if an account matches.</p></div>
     {submitted ? <p className="message success recovery-neutral-message" role="status">If an account exists, an email was sent</p> : <form className="auth-form" onSubmit={submit}>
       <label htmlFor="recovery-email">Email address</label><input id="recovery-email" type="email" autoComplete="off" placeholder="you@example.com" value={email} onChange={(event) => setEmail(event.target.value)} required />
-      <button className="primary-button" type="submit" disabled={!enabled || busy}>{busy ? 'Sending…' : 'Send recovery link'}<span aria-hidden="true">→</span></button>
+      <button className="primary-button" type="submit" disabled={!enabled || busy}>{busy ? 'Sending…' : 'Send recovery link'}<DirectionalIcon /></button>
     </form>}
     <p className="switch-mode"><Link to="/login">Back to sign in</Link></p>
   </div></section>
@@ -224,12 +222,12 @@ function ResetPasswordPage() {
   }
 
   return <main className="page-shell"><section className="home-card password-reset-card">
-    <div className="home-icon" aria-hidden="true">✳</div><p className="eyebrow">ACCOUNT SECURITY</p><h1>Set a new password</h1><p className="home-email">Choose a password with at least 8 characters.</p>
+    <div className="home-icon"><StandardIcon name="sparkles" size={22} /></div><p className="eyebrow">ACCOUNT SECURITY</p><h1>Set a new password</h1><p className="home-email">Choose a password with at least 8 characters.</p>
     <form className="auth-form" onSubmit={submit}>
       <label htmlFor="new-password">New password</label><input id="new-password" type="password" autoComplete="new-password" minLength={8} value={password} onChange={(event) => setPassword(event.target.value)} required />
       <label htmlFor="confirm-password">Confirm new password</label><input id="confirm-password" type="password" autoComplete="new-password" minLength={8} value={confirmation} onChange={(event) => setConfirmation(event.target.value)} required />
       {error && <p className="message error" role="alert">{error}</p>}
-      <button className="primary-button centered-button" type="submit" disabled={busy}>{busy ? 'Updating…' : 'Update password'}<span aria-hidden="true">→</span></button>
+      <button className="primary-button centered-button" type="submit" disabled={busy}>{busy ? 'Updating…' : 'Update password'}<DirectionalIcon /></button>
     </form>
   </section></main>
 }
@@ -242,7 +240,7 @@ function MemberArea() {
   if (membershipLoading) return <main className="center-screen"><LoadingIndicator label="Loading your church" /></main>
   if (membershipError) {
     return <main className="page-shell"><section className="home-card">
-      <div className="home-icon" aria-hidden="true">✳</div>
+      <div className="home-icon"><StandardIcon name="sparkles" size={22} /></div>
       <p className="eyebrow">YOUR CHURCH</p><h1>We couldn’t load your church.</h1>
       <p className="message error" role="alert">{membershipError}</p>
       <button className="primary-button centered-button" type="button" onClick={() => void refreshMembership().catch(() => {})}>Try again</button>
@@ -334,7 +332,7 @@ function Onboarding() {
             <label htmlFor="church-name">Church name</label>
             <input id="church-name" type="text" autoComplete="off" placeholder="e.g. Grace Community Church" value={churchName} onChange={(event) => setChurchName(event.target.value)} maxLength={120} required />
             <button className="primary-button" type="submit" disabled={pending !== null}>
-              {pending === 'church' ? 'Setting up…' : 'Set up your church'}<span aria-hidden="true">→</span>
+              {pending === 'church' ? 'Setting up…' : 'Set up your church'}<DirectionalIcon />
             </button>
           </form>
         </section>
@@ -346,7 +344,7 @@ function Onboarding() {
             <label htmlFor="invite-link">Invite link or token</label>
             <input id="invite-link" type="text" autoComplete="off" placeholder="Paste invite link or token" value={inviteText} onChange={(event) => setInviteText(event.target.value)} required />
             <button className="secondary-button invite-button" type="submit" disabled={pending !== null}>
-              {pending === 'invite' ? 'Joining…' : 'Join with invite'}<span aria-hidden="true">→</span>
+              {pending === 'invite' ? 'Joining…' : 'Join with invite'}<DirectionalIcon />
             </button>
           </form>
         </section>
@@ -391,9 +389,9 @@ function JoinPage() {
 
   return (
     <section className="home-card join-card">
-      <div className="home-icon" aria-hidden="true">✳</div>
+      <div className="home-icon"><StandardIcon name="sparkles" size={22} /></div>
       {status === 'loading' && <><p className="eyebrow">JOINING YOUR COMMUNITY</p><h1>One moment…</h1><p className="home-email"><LoadingIndicator label="Checking your invite" /></p></>}
-      {status === 'success' && <><p className="eyebrow">INVITE ACCEPTED</p><h1>Welcome in.</h1><p className="home-email">You’ve joined your church community.</p><button className="primary-button centered-button" onClick={() => navigate('/schedule', { replace: true })}>Go to your church<span aria-hidden="true">→</span></button></>}
+      {status === 'success' && <><p className="eyebrow">INVITE ACCEPTED</p><h1>Welcome in.</h1><p className="home-email">You’ve joined your church community.</p><button className="primary-button centered-button" onClick={() => navigate('/schedule', { replace: true })}>Go to your church<DirectionalIcon /></button></>}
       {status === 'error' && <><p className="eyebrow">INVITE NOT ACCEPTED</p><h1>We couldn’t join you.</h1><p className="message error" role="alert">{error}</p><Link className="text-link" to="/">Back to onboarding</Link></>}
     </section>
   )
@@ -420,11 +418,11 @@ function AppShell({ children, churchName, email, role }: { children: React.React
   }
 
   const navItems = [
-    { to: '/schedule', label: 'Schedule', icon: '◷' },
-    { to: '/volunteers', label: 'Volunteers', icon: '♧' },
-    { to: '/structure', label: 'Structure', icon: '⌘' },
-    { to: '/team', label: 'Team', icon: '♙' },
-    ...(role === 'admin' ? [{ to: '/backup', label: 'Backup', icon: '↓' }] : []),
+    { to: '/schedule', label: 'Schedule', icon: <StandardIcon name="schedule" /> },
+    { to: '/volunteers', label: 'Volunteers', icon: <StandardIcon name="users" /> },
+    { to: '/structure', label: 'Structure', icon: <StandardIcon name="structure" /> },
+    { to: '/team', label: 'Team', icon: <StandardIcon name="person" /> },
+    ...(role === 'admin' ? [{ to: '/backup', label: 'Backup', icon: <StandardIcon name="download" /> }] : []),
   ]
 
   return (
@@ -434,11 +432,11 @@ function AppShell({ children, churchName, email, role }: { children: React.React
         <div className="shell-church"><span className="church-dot" />{churchName}</div>
         <div className="account-tools">
           <span className="account-email">{email}</span>
-          <span className={`role-badge role-${role}`}>{role === 'admin' ? 'Admin' : 'Head'}</span>
-          <button className="logout-button" type="button" onClick={handleSignOut} disabled={signingOut}>{signingOut ? 'Logging out…' : 'Log out'}</button>
+          <Badge className={`role-badge role-${role}`} tone={role === 'admin' ? 'warning' : 'accent'}>{role === 'admin' ? 'Admin' : 'Head'}</Badge>
+          <Button className="logout-button" variant="secondary" type="button" onClick={handleSignOut} disabled={signingOut}>{signingOut ? 'Logging out…' : 'Log out'}</Button>
           <DisplayMenu />
         </div>
-        <button className="menu-toggle" type="button" aria-label="Toggle navigation" aria-expanded={menuOpen} onClick={() => setMenuOpen((open) => !open)}>{menuOpen ? '×' : '☰'}</button>
+        <IconButton className="menu-toggle" label={menuOpen ? 'Close navigation' : 'Open navigation'} tooltip={menuOpen ? 'Close navigation' : 'Open navigation'} aria-expanded={menuOpen} onClick={() => setMenuOpen((open) => !open)}><StandardIcon name={menuOpen ? 'close' : 'menu'} /></IconButton>
       </header>
       {error && <p className="message error shell-error" role="alert">{error}</p>}
       <div className="shell-body">
@@ -447,7 +445,7 @@ function AppShell({ children, churchName, email, role }: { children: React.React
           <nav aria-label="Main navigation">
             {navItems.map((item) => <Link key={item.to} className={`nav-link ${location.pathname === item.to ? 'nav-active' : ''}`} to={item.to} onClick={() => setMenuOpen(false)}><span className="nav-icon" aria-hidden="true">{item.icon}</span>{item.label}</Link>)}
           </nav>
-          <div className="sidebar-bottom"><span className="sidebar-spark">✳</span><span>A little more<br />in sync.</span></div>
+          <div className="sidebar-bottom"><span className="sidebar-spark"><StandardIcon name="sparkles" size={20} /></span><span>A little more<br />in sync.</span></div>
         </aside>
         <main className="shell-content">{children}</main>
       </div>
