@@ -7,9 +7,11 @@ import StructurePage from './components/StructurePage'
 import TeamPage from './components/TeamPage'
 import VolunteersPage from './components/VolunteersPage'
 import SchedulePage from './components/SchedulePage'
+import EventAssignmentsPage from './components/EventAssignmentsPage'
 import ScheduleImagePage from './components/ScheduleImagePage'
 import BackupPage from './components/BackupPage'
 import { supabase } from './supabase'
+import DisplayMenu from './components/DisplayMenu'
 
 function App() {
   const { authLoading, user, membership, passwordRecovery } = useAuth()
@@ -39,6 +41,7 @@ function App() {
       <Route path="/" element={<MemberArea />}>
         <Route index element={<Navigate to="/schedule" replace />} />
         <Route path="schedule" element={<SchedulePage />} />
+        <Route path="schedule/event/:id" element={<EventAssignmentsPage />} />
         <Route path="schedule/image" element={<ScheduleImagePage />} />
         <Route path="backup" element={<BackupPage />} />
         <Route path="volunteers" element={<VolunteersPage />} />
@@ -54,6 +57,7 @@ function pageTitle(pathname: string, recovering: boolean, signedIn: boolean, has
   if (recovering) return 'Set a new password · Sundayed'
   if (pathname === '/' && signedIn && !hasMembership) return 'Get started · Sundayed'
   if (pathname === '/schedule') return 'Schedule · Sundayed'
+  if (pathname.startsWith('/schedule/event/')) return 'Event assignments · Sundayed'
   if (pathname === '/schedule/image') return 'Schedule image · Sundayed'
   if (pathname === '/volunteers') return 'Volunteers · Sundayed'
   if (pathname === '/structure') return 'Structure · Sundayed'
@@ -72,7 +76,7 @@ function PublicFrame() {
         <Link className="brand" to="/login" aria-label="Sundayed home">
           <span className="brand-mark" aria-hidden="true">s</span><span>sundayed</span>
         </Link>
-        <span className="topbar-note">A little more in sync</span>
+        <div className="public-header-tools"><span className="topbar-note">A little more in sync</span><DisplayMenu /></div>
       </header>
       {!supabase && <div className="setup-alert" role="alert">Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to your environment, then restart the app.</div>}
       <Outlet />
@@ -86,8 +90,16 @@ function AuthPage({ mode, enabled }: { mode: 'login' | 'signup'; enabled: boolea
   const navigate = useNavigate()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
-  const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
+  const [error, setError] = useState(() => {
+    const message = window.sessionStorage.getItem('sundayed:auth-callback-error') ?? ''
+    window.sessionStorage.removeItem('sundayed:auth-callback-error')
+    return message
+  })
+  const [notice, setNotice] = useState(() => {
+    const confirmed = location.search.includes('confirmed=1') || window.sessionStorage.getItem('sundayed:email-confirmed') === 'true'
+    window.sessionStorage.removeItem('sundayed:email-confirmed')
+    return confirmed ? 'Email confirmed. You can now log in.' : ''
+  })
   const [submitting, setSubmitting] = useState(false)
   const isSignup = mode === 'signup'
   const returnTo = getReturnPath(location.state) ?? '/'
@@ -422,8 +434,9 @@ function AppShell({ children, churchName, email, role }: { children: React.React
         <div className="shell-church"><span className="church-dot" />{churchName}</div>
         <div className="account-tools">
           <span className="account-email">{email}</span>
-          <span className={`role-badge role-${role}`}>{role === 'admin' ? 'Admin' : 'Leader'}</span>
+          <span className={`role-badge role-${role}`}>{role === 'admin' ? 'Admin' : 'Ministry head'}</span>
           <button className="logout-button" type="button" onClick={handleSignOut} disabled={signingOut}>{signingOut ? 'Logging out…' : 'Log out'}</button>
+          <DisplayMenu />
         </div>
         <button className="menu-toggle" type="button" aria-label="Toggle navigation" aria-expanded={menuOpen} onClick={() => setMenuOpen((open) => !open)}>{menuOpen ? '×' : '☰'}</button>
       </header>
@@ -457,14 +470,14 @@ const inviteReturnStorageKey = 'sundayed:pending-invite-return'
 
 function savePendingInviteReturn(path: string) {
   if (!extractUuid(path)) return
-  try { window.localStorage.setItem(inviteReturnStorageKey, path) } catch { /* Storage may be unavailable in private browsing. */ }
+  try { window.sessionStorage.setItem(inviteReturnStorageKey, path) } catch { /* Storage may be unavailable in private browsing. */ }
 }
 
 function takePendingInviteReturn() {
   try {
-    const path = window.localStorage.getItem(inviteReturnStorageKey)
+    const path = window.sessionStorage.getItem(inviteReturnStorageKey)
     if (!path) return null
-    window.localStorage.removeItem(inviteReturnStorageKey)
+    window.sessionStorage.removeItem(inviteReturnStorageKey)
     const token = path.startsWith('/join/') ? extractUuid(path.slice('/join/'.length)) : null
     return token ? `/join/${token}` : null
   } catch {
@@ -473,3 +486,4 @@ function takePendingInviteReturn() {
 }
 
 export default App
+

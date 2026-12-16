@@ -99,9 +99,9 @@ function makeBackupFiles(data: BackupData): BackupFile[] {
   return [
     { name: 'volunteers.csv', rows: [['name', 'contact', 'notes', 'active', 'tags'], ...data.volunteers.map((item) => [item.name, item.contact ?? '', item.notes ?? '', item.active ? 'true' : 'false', (volunteerTags.get(item.id) ?? []).join('; ')])] },
     { name: 'tags.csv', rows: [['name'], ...data.tags.map((tag) => [tag.name])] },
-    { name: 'structure.csv', rows: [['path', 'name', 'tag', 'type', 'sort_order'], ...orderedNodes.map((node) => [nodePath(node.id), node.name, node.tag_id ? tagName.get(node.tag_id) ?? '' : '', node.tag_id ? 'slot' : 'group', String(node.sort_order)])] },
+    { name: 'structure.csv', rows: [['path', 'name', 'tag', 'type', 'sort_order'], ...orderedNodes.map((node) => [nodePath(node.id), node.name, node.tag_id ? tagName.get(node.tag_id) ?? '' : '', node.tag_id ? 'role' : 'branch', String(node.sort_order)])] },
     { name: 'events.csv', rows: [['date', 'start_time', 'title', 'type', 'allow_overlap', 'notes'], ...data.events.map((event) => [event.event_date, event.start_time?.slice(0, 5) ?? '', event.title, event.event_type, event.allow_overlap ? 'true' : 'false', event.notes ?? ''])] },
-    { name: 'assignments.csv', rows: [['date', 'start_time', 'event_title', 'group_label', 'slot_label', 'volunteer_name'], ...data.assignments.flatMap((assignment) => {
+    { name: 'assignments.csv', rows: [['date', 'start_time', 'event_title', 'branch', 'role', 'volunteer_name'], ...data.assignments.flatMap((assignment) => {
       const event = eventById.get(assignment.event_id)
       const slot = slotById.get(assignment.slot_id)
       if (!event || !slot) return []
@@ -125,3 +125,4 @@ function localDateKey() {
   const today = new Date()
   return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
 }
+

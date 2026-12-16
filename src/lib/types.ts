@@ -151,6 +151,15 @@ export type ScheduleRangeData = {
   filledCounts: Record<string, number>
 }
 
+export type SlotAssignmentWorkspace = {
+  assignments: ScheduleImageAssignment[]
+  volunteers: Volunteer[]
+  volunteerTags: VolunteerTag[]
+  ministryNodeIds: string[]
+  nodes: MinistryNode[]
+  tags: ChurchTag[]
+}
+
 export type ScheduleEventInput = {
   title: string
   event_type: string

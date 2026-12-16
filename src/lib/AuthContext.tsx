@@ -29,6 +29,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     getSession()
       .then((session) => {
         if (active) {
+          if (session) window.sessionStorage.removeItem('sundayed:email-confirmed')
+          if (window.sessionStorage.getItem('sundayed:password-recovery') === 'true') {
+            window.sessionStorage.removeItem('sundayed:password-recovery')
+            setPasswordRecovery(true)
+          }
           setMembershipLoading(Boolean(session?.user))
           setUser(userFromSession(session))
         }

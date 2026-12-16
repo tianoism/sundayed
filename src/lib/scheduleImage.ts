@@ -164,7 +164,7 @@ export function drawScheduleImage(canvas: HTMLCanvasElement, model: ScheduleImag
   context.fillStyle = colors.muted
   context.font = '400 9px "DM Sans Variable", sans-serif'
   context.fillText(`Generated on ${formatGeneratedDate()}`, padX + 1, footerY + 8)
-  const openText = `${model.openSlots} open ${model.openSlots === 1 ? 'slot' : 'slots'}`
+  const openText = `${model.openSlots} open ${model.openSlots === 1 ? 'role' : 'roles'}`
   context.textAlign = 'right'
   context.fillText(openText, width - padX - 1, footerY + 8)
   context.textAlign = 'left'
@@ -265,3 +265,4 @@ function formatGeneratedDate() {
   const month = String(now.getMonth() + 1).padStart(2, '0')
   return `${month}/${day}/${now.getFullYear()}`
 }
+

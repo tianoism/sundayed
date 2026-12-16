@@ -1,6 +1,7 @@
 import type { AuthChangeEvent, Session, User } from '@supabase/supabase-js'
 import { supabase } from '../supabase'
-import type { AppMembership, BackupData, ChurchTag, DuplicateEventsResult, EventSlot, MembershipMinistry, MembershipWithChurch, MinistryNode, NewMinistryNode, ScheduleEvent, ScheduleEventInput, ScheduleImageAssignment, ScheduleImageData, ScheduleImageEvent, ScheduleRangeData, StructureData, TeamData, TeamInvite, TeamMember, Volunteer, VolunteerImportRow, VolunteerImportSummary, VolunteerInput, VolunteerName, VolunteerTag, VolunteerWorkspace } from './types'
+import type { AppMembership, BackupData, ChurchTag, DuplicateEventsResult, EventSlot, MembershipMinistry, MembershipWithChurch, MinistryNode, NewMinistryNode, ScheduleEvent, ScheduleEventInput, ScheduleImageAssignment, ScheduleImageData, ScheduleImageEvent, ScheduleRangeData, SlotAssignmentWorkspace, StructureData, TeamData, TeamInvite, TeamMember, Volunteer, VolunteerImportRow, VolunteerImportSummary, VolunteerInput, VolunteerName, VolunteerTag, VolunteerWorkspace } from './types'
+import { appHashUrl } from './urls'
 
 function client() {
   if (!supabase) throw new Error('Supabase is not configured. Add the required environment values and restart the app.')
@@ -24,13 +25,14 @@ export async function signIn(email: string, password: string) {
 }
 
 export async function signUp(email: string, password: string) {
-  const { data, error } = await client().auth.signUp({ email, password })
+  const emailRedirectTo = appHashUrl('/login?confirmed=1')
+  const { data, error } = await client().auth.signUp({ email, password, options: { emailRedirectTo } })
   if (error) throw error
   return data
 }
 
 export async function requestPasswordReset(email: string) {
-  const redirectTo = `${window.location.origin}${window.location.pathname}`
+  const redirectTo = appHashUrl('/login?recovery=1')
   const { error } = await client().auth.resetPasswordForEmail(email.trim(), { redirectTo })
   if (error) throw error
 }
@@ -198,7 +200,7 @@ export async function setMinistryNodeTag(churchId: string, node: MinistryNode, t
   if (tagId && node.tag_id === null) {
     const { count, error: childError } = await client().from('ministry_nodes').select('id', { count: 'exact', head: true }).eq('church_id', churchId).eq('parent_id', node.id)
     if (childError) throw childError
-    if (count) throw new Error('This node has children. Remove its tag setting to make it a slot.')
+    if (count) throw new Error('This node has children. Clear its tag to make it a branch.')
   }
   const { data, error } = await client().from('ministry_nodes').update({ tag_id: tagId }).eq('church_id', churchId).eq('id', node.id).select(structureSelect).single()
   if (error) throw error
@@ -289,8 +291,9 @@ export async function createExampleStructure(churchId: string) {
   }
 
   const media = await ensureExampleNode(churchId, null, 'Multi-Media Team', null)
-  for (const name of ['Photographer', 'Videographer', 'Presenter']) {
-    await ensureExampleNode(churchId, media.id, name, tags.get(name)!.id)
+  for (const [branchName, roleName] of [['Photography', 'Photographer'], ['Video', 'Videographer'], ['Presentation', 'Presenter']]) {
+    const branch = await ensureExampleNode(churchId, media.id, branchName, null)
+    await ensureExampleNode(churchId, branch.id, roleName, tags.get(roleName)!.id)
   }
 }
 
@@ -323,7 +326,7 @@ export async function loadTeamData(churchId: string, isAdmin: boolean): Promise<
 }
 
 export async function createTeamInvite(churchId: string, email: string, ministryNodeIds: string[]): Promise<TeamInvite> {
-  if (!ministryNodeIds.length) throw new Error('Select at least one ministry for this leader.')
+  if (!ministryNodeIds.length) throw new Error('Select at least one ministry for this ministry head.')
   const normalizedEmail = email.trim().toLowerCase()
   const { data, error } = await client().from('invites').insert({
     church_id: churchId,
@@ -625,6 +628,105 @@ export async function loadScheduleRange(churchId: string, fromDate: string, toDa
     slots,
     filledCounts: Object.fromEntries([...filledSlots].map(([eventId, ids]) => [eventId, ids.size])),
   }
+}
+
+export async function loadSlotAssignmentWorkspace(churchId: string, eventId: string, membershipId: string | null): Promise<SlotAssignmentWorkspace> {
+  const [assignments, volunteers, volunteerTags, ministries, nodes, tags] = await Promise.all([
+    loadPages<ScheduleImageAssignment>((from, to) => client().from('assignments').select('event_id, slot_id, volunteer_id').eq('event_id', eventId).order('slot_id').order('volunteer_id').range(from, to)),
+    // Include inactive people so an existing assignment remains visible; the UI filters candidates.
+    loadPages<Volunteer>((from, to) => client().from('volunteers').select('id, church_id, name, contact, notes, active').eq('church_id', churchId).order('name').order('id').range(from, to)),
+    loadPages<VolunteerTag>((from, to) => client().from('volunteer_tags').select('volunteer_id, tag_id, church_id').eq('church_id', churchId).order('volunteer_id').order('tag_id').range(from, to)),
+    membershipId ? loadPages<MembershipMinistry>((from, to) => client().from('membership_ministries').select('membership_id, node_id, church_id').eq('church_id', churchId).eq('membership_id', membershipId).order('node_id').range(from, to)) : Promise.resolve([]),
+    loadPages<MinistryNode>((from, to) => client().from('ministry_nodes').select('id, church_id, parent_id, name, tag_id, sort_order').eq('church_id', churchId).order('id').range(from, to)),
+    loadPages<ChurchTag>((from, to) => client().from('tags').select('id, church_id, name').eq('church_id', churchId).order('id').range(from, to)),
+  ])
+  return { assignments, volunteers, volunteerTags, ministryNodeIds: ministries.map((item) => item.node_id), nodes, tags }
+}
+
+export async function loadAssignmentPageData(churchId: string, eventId: string, membershipId: string | null) {
+  const [eventResult, slots, workspace] = await Promise.all([
+    client().from('events').select(eventSelect).eq('church_id', churchId).eq('id', eventId).maybeSingle(),
+    loadPages<EventSlot>((from, to) => client().from('event_slots').select(eventSlotSelect).eq('event_id', eventId).order('sort_order').order('id').range(from, to)),
+    loadSlotAssignmentWorkspace(churchId, eventId, membershipId),
+  ])
+  if (eventResult.error) throw eventResult.error
+  if (!eventResult.data) throw new Error('This event could not be found in your church schedule.')
+  return { event: eventResult.data as ScheduleEvent, slots, ...workspace }
+}
+
+export async function setSlotAssignment(churchId: string, eventId: string, slotId: string, volunteerId: string | null) {
+  const query = volunteerId
+    ? client().from('assignments').upsert({ event_id: eventId, slot_id: slotId, volunteer_id: volunteerId }, { onConflict: 'event_id,slot_id' })
+    : client().from('assignments').delete().eq('event_id', eventId).eq('slot_id', slotId)
+  const { error } = await query
+  if (error) throw error
+  const { error: logError } = await client().from('activity_log').insert({ church_id: churchId, action: volunteerId ? 'assign' : 'unassign', entity: 'assignment', entity_id: slotId, details: { event_id: eventId, volunteer_id: volunteerId } })
+  if (logError) throw logError
+}
+
+export async function previewMissingEventRoles(churchId: string, eventId: string) {
+  const [nodes, slots] = await Promise.all([
+    loadPages<MinistryNode>((from, to) => client().from('ministry_nodes').select('id, church_id, parent_id, name, tag_id, sort_order').eq('church_id', churchId).range(from, to)),
+    loadPages<EventSlot>((from, to) => client().from('event_slots').select(eventSlotSelect).eq('event_id', eventId).range(from, to)),
+  ])
+  const existing = new Set(slots.map((slot) => slot.node_id).filter(Boolean))
+  const byId = new Map(nodes.map((node) => [node.id, node]))
+  const missing = nodes.filter((node) => node.tag_id && !existing.has(node.id)).sort((a, b) => a.sort_order - b.sort_order || a.name.localeCompare(b.name)).map((node) => ({
+    event_id: eventId, node_id: node.id, label: node.name, tag_id: node.tag_id, sort_order: node.sort_order,
+    group_label: groupLabelForNode(node, byId),
+  }))
+  return missing
+}
+
+export async function addMissingEventRoles(churchId: string, eventId: string) {
+  const missing = await previewMissingEventRoles(churchId, eventId)
+  if (!missing.length) return 0
+  const { error } = await client().from('event_slots').insert(missing)
+  if (error) throw error
+  const { error: logError } = await client().from('activity_log').insert({ church_id: churchId, action: 'add_missing_roles', entity: 'event', entity_id: eventId, details: { count: missing.length } })
+  if (logError) throw logError
+  return missing.length
+}
+
+export async function addEventRole(churchId: string, eventId: string, nodeId: string) {
+  const [nodes, slots] = await Promise.all([
+    loadPages<MinistryNode>((from, to) => client().from('ministry_nodes').select('id, church_id, parent_id, name, tag_id, sort_order').eq('church_id', churchId).order('id').range(from, to)),
+    loadPages<EventSlot>((from, to) => client().from('event_slots').select(eventSlotSelect).eq('event_id', eventId).order('sort_order').range(from, to)),
+  ])
+  const node = nodes.find((item) => item.id === nodeId)
+  if (!node?.tag_id) throw new Error('Choose a tagged role from the structure.')
+  if (slots.some((slot) => slot.node_id === nodeId)) throw new Error('This role is already included in the event.')
+  const byId = new Map(nodes.map((item) => [item.id, item]))
+  const { data, error } = await client().from('event_slots').insert({
+    event_id: eventId, node_id: node.id, label: node.name, tag_id: node.tag_id,
+    group_label: groupLabelForNode(node, byId),
+    sort_order: slots.reduce((max, slot) => Math.max(max, slot.sort_order), -1) + 1,
+  }).select(eventSlotSelect).single()
+  if (error) throw error
+  const role = data as EventSlot
+  const { error: logError } = await client().from('activity_log').insert({ church_id: churchId, action: 'add_role', entity: 'event_slot', entity_id: role.id, details: { event_id: eventId, node_id: node.id } })
+  if (logError) throw logError
+  return role
+}
+
+export async function removeEventRole(churchId: string, eventId: string, slot: EventSlot) {
+  const { error: assignmentError } = await client().from('assignments').delete().eq('event_id', eventId).eq('slot_id', slot.id)
+  if (assignmentError) throw assignmentError
+  const { error } = await client().from('event_slots').delete().eq('event_id', eventId).eq('id', slot.id)
+  if (error) throw error
+  const { error: logError } = await client().from('activity_log').insert({ church_id: churchId, action: 'remove_role', entity: 'event_slot', entity_id: slot.id, details: { event_id: eventId, label: slot.label } })
+  if (logError) throw logError
+}
+
+function groupLabelForNode(node: MinistryNode, byId: Map<string, MinistryNode>) {
+  const ancestors: MinistryNode[] = []
+  let current: MinistryNode | undefined = node
+  while (current?.parent_id) {
+    current = byId.get(current.parent_id)
+    if (current) ancestors.unshift(current)
+  }
+  // A top-level ministry is represented by its card; group_label stores only branch headings.
+  return ancestors.slice(1).map((ancestor) => ancestor.name).join(' > ') || null
 }
 
 export async function createScheduleEvent(input: ScheduleEventInput): Promise<string> {

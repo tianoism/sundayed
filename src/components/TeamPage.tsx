@@ -9,6 +9,7 @@ import {
 } from '../lib/api'
 import { errorMessage, useAuth } from '../lib/AuthContext'
 import type { MinistryNode, TeamData, TeamInvite, TeamMember } from '../lib/types'
+import { inviteUrl } from '../lib/urls'
 
 const emptyTeam: TeamData = { members: [], assignments: [], invites: [], nodes: [] }
 
@@ -74,7 +75,7 @@ export default function TeamPage() {
     event.preventDefault()
     setInviteError('')
     if (!selectedInviteNodes.size) {
-      setInviteError('Select at least one ministry for this leader.')
+      setInviteError('Select at least one ministry for this ministry head.')
       return
     }
     if (!church) return
@@ -113,7 +114,7 @@ export default function TeamPage() {
 
   function startEditingMember(member: TeamMember) {
     setEditingMemberId(member.id)
-    setSelectedMemberNodes(new Set(assignmentsByMember.get(member.id) ?? []))
+    setSelectedMemberNodes(new Set((assignmentsByMember.get(member.id) ?? []).map((id) => ministryRootId(id, nodeById)).filter((id): id is string => id !== null)))
     setConfirmRemoveId(null)
   }
 
@@ -148,10 +149,10 @@ export default function TeamPage() {
             const isSelf = member.user_id === user?.id
             const assigned = (assignmentsByMember.get(member.id) ?? []).map((id) => nodeById.get(id)).filter((node): node is MinistryNode => Boolean(node))
             return <article key={member.id} className="member-row">
-              <div className="member-identity"><div className="member-avatar" aria-hidden="true">{member.email.slice(0, 1).toUpperCase()}</div><div className="member-main"><div className="member-email">{member.email}{isSelf && <span className="you-label">YOU</span>}</div><div className={`member-role role-badge role-${member.role}`}>{member.role === 'admin' ? 'Admin' : 'Leader'}</div></div></div>
+              <div className="member-identity"><div className="member-avatar" aria-hidden="true">{member.email.slice(0, 1).toUpperCase()}</div><div className="member-main"><div className="member-email">{member.email}{isSelf && <span className="you-label">YOU</span>}</div><div className={`member-role role-badge role-${member.role}`}>{member.role === 'admin' ? 'Admin' : 'Ministry head'}</div></div></div>
               {member.role === 'leader' && <div className="member-ministries"><span className="member-section-label">MINISTRIES</span>{assigned.length ? <ul>{assigned.map((node) => <li key={node.id}>{nodePath(node, nodeById).join(' / ')}</li>)}</ul> : <span className="no-ministries">No ministries assigned</span>}</div>}
               {isAdmin && !isSelf && <div className="member-actions">{member.role === 'leader' && <button className="small-action" type="button" onClick={() => editingMemberId === member.id ? setEditingMemberId(null) : startEditingMember(member)} disabled={busy}>{editingMemberId === member.id ? 'Close' : 'Edit ministries'}</button>}<button className="small-action remove-action" type="button" onClick={() => { setConfirmRemoveId(confirmRemoveId === member.id ? null : member.id); setEditingMemberId(null) }} disabled={busy}>Remove</button></div>}
-              {editingMemberId === member.id && isAdmin && member.role === 'leader' && <div className="member-edit-panel"><div><h3>Edit ministries for {member.email}</h3><p>Select the parts of the structure this leader may edit.</p></div><TreeChecklist nodes={data.nodes} selected={selectedMemberNodes} setSelected={setSelectedMemberNodes} disabled={busy} /><div className="edit-panel-actions"><button className="primary-button" type="button" onClick={() => void handleSaveMemberMinistries(member)} disabled={busy}>{busy ? 'Saving…' : 'Save ministries'}</button><button className="cancel-button" type="button" onClick={() => setEditingMemberId(null)} disabled={busy}>Cancel</button></div></div>}
+              {editingMemberId === member.id && isAdmin && member.role === 'leader' && <div className="member-edit-panel"><div><h3>Edit ministries for {member.email}</h3><p>Select at least one ministry. Each selection includes its branches and roles.</p></div><TreeChecklist nodes={data.nodes} selected={selectedMemberNodes} setSelected={setSelectedMemberNodes} disabled={busy} /><div className="edit-panel-actions"><button className="primary-button" type="button" onClick={() => void handleSaveMemberMinistries(member)} disabled={busy || selectedMemberNodes.size === 0}>{busy ? 'Saving…' : 'Save ministries'}</button><button className="cancel-button" type="button" onClick={() => setEditingMemberId(null)} disabled={busy}>Cancel</button></div></div>}
               {confirmRemoveId === member.id && isAdmin && !isSelf && <div className="member-confirm"><p>Remove <strong>{member.email}</strong> from this church? Their ministry assignments will also be removed.</p><button className="danger-button" type="button" onClick={() => void handleRemoveMember(member)} disabled={busy}>{busy ? 'Removing…' : 'Remove member'}</button><button className="cancel-button" type="button" onClick={() => setConfirmRemoveId(null)} disabled={busy}>Cancel</button></div>}
             </article>
           })}
@@ -160,12 +161,12 @@ export default function TeamPage() {
 
       {isAdmin && <div className="team-admin-grid">
         <section className="team-card invite-card">
-          <div className="team-card-heading"><div><p className="eyebrow">GROW YOUR TEAM</p><h2>Invite a leader</h2></div><span className="leader-role-fixed">LEADER</span></div>
-          {data.nodes.length === 0 && <p className="no-structure-note">Create ministries before inviting a leader. <Link to="/structure">Go to Structure <span aria-hidden="true">→</span></Link></p>}
+          <div className="team-card-heading"><div><p className="eyebrow">GROW YOUR TEAM</p><h2>Invite a ministry head</h2></div><span className="leader-role-fixed">MINISTRY HEAD</span></div>
+          {data.nodes.length === 0 && <p className="no-structure-note">Create ministries before inviting a ministry head. <Link to="/structure">Go to Structure <span aria-hidden="true">→</span></Link></p>}
           <form className="team-invite-form" onSubmit={handleInvite}>
             <fieldset disabled={busy || data.nodes.length === 0}>
               <label htmlFor="invite-email">Email address</label>
-              <input id="invite-email" type="email" autoComplete="email" placeholder="leader@example.com" value={email} onChange={(event) => setEmail(event.target.value)} required />
+              <input id="invite-email" type="email" autoComplete="email" placeholder="ministry.head@example.com" value={email} onChange={(event) => setEmail(event.target.value)} required />
               <div className="checklist-heading"><span>Ministries</span><span>Select at least one</span></div>
               <TreeChecklist nodes={data.nodes} selected={selectedInviteNodes} setSelected={setSelectedInviteNodes} disabled={busy} />
               {inviteError && <p className="message error invite-error" role="alert">{inviteError}</p>}
@@ -212,20 +213,7 @@ function TreeChecklist({ nodes, selected, setSelected, disabled }: { nodes: Mini
   }
 
   return <div className="ministry-checklist" role="group" aria-label="Choose ministries">
-    {(children.get(null) ?? []).map((node) => <ChecklistNode key={node.id} node={node} depth={0} children={children} selected={selected} disabled={disabled} onToggle={toggle} />)}
-  </div>
-}
-
-function ChecklistNode({ node, depth, children, selected, disabled, onToggle }: { node: MinistryNode; depth: number; children: Map<string | null, MinistryNode[]>; selected: Set<string>; disabled: boolean; onToggle: (id: string) => void }) {
-  const descendants = children.get(node.id) ?? []
-  return <div>
-    <label className="checklist-node" style={{ paddingLeft: 11 + depth * 19 }}>
-      <input type="checkbox" checked={selected.has(node.id)} onChange={() => onToggle(node.id)} disabled={disabled} />
-      <span className="checkmark" aria-hidden="true" />
-      <span>{node.name}</span>
-      {node.parent_id === null && <small>MINISTRY</small>}
-    </label>
-    {descendants.map((child) => <ChecklistNode key={child.id} node={child} depth={depth + 1} children={children} selected={selected} disabled={disabled} onToggle={onToggle} />)}
+    {(children.get(null) ?? []).map((node) => <label className="checklist-node" key={node.id}><input type="checkbox" checked={selected.has(node.id)} onChange={() => toggle(node.id)} disabled={disabled} /><span className="checkmark" aria-hidden="true" /><span>{node.name}</span><small>MINISTRY</small></label>)}
   </div>
 }
 
@@ -238,7 +226,7 @@ function InviteRow({ invite, nodeById, copied, busy, onCopy, onRevoke }: { invit
 }
 
 function inviteLink(token: string) {
-  return `${window.location.origin}${window.location.pathname}#/join/${token}`
+  return inviteUrl(token)
 }
 
 function nodePath(node: MinistryNode, nodeById: Map<string, MinistryNode>): string[] {
@@ -253,6 +241,16 @@ function nodePath(node: MinistryNode, nodeById: Map<string, MinistryNode>): stri
   return path
 }
 
+function ministryRootId(nodeId: string, nodeById: Map<string, MinistryNode>): string | null {
+  let node = nodeById.get(nodeId)
+  if (!node) return null
+  while (node.parent_id) {
+    const parent = nodeById.get(node.parent_id)
+    if (!parent) break
+    node = parent
+  }
+  return node.parent_id === null ? node.id : null
+}
 function inviteMinistryNames(invite: TeamInvite, nodeById: Map<string, MinistryNode>) {
   const names = invite.ministry_node_ids.map((id) => nodeById.get(id)).filter((node): node is MinistryNode => Boolean(node)).map((node) => nodePath(node, nodeById).join(' / '))
   return names.length ? names.join(' · ') : 'No ministry found'

@@ -2,12 +2,14 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react
 import { Link, useSearchParams } from 'react-router-dom'
 import {
   createScheduleEvent,
+  addMissingEventRoles,
   duplicateEvents,
   deleteScheduleEvent,
   deleteScheduleSeries,
   loadScheduleRange,
   loadScheduleEventsInRange,
   loadScheduleSeries,
+  loadSlotAssignmentWorkspace,
   loadStructure,
   updateScheduleEvent,
 } from '../lib/api'
@@ -21,6 +23,18 @@ type DateFailure = { date: string; message: string }
 
 const eventTypes = ['Sunday Service', 'Youth Service', 'Worship Night', 'Rehearsal', 'Link Up', 'Special Event']
 const weekDays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+
+function isInMinistryScope(nodeId: string, ministryIds: string[], nodes: { id: string; parent_id: string | null }[]) {
+  const byId = new Map(nodes.map((node) => [node.id, node]))
+  let current = byId.get(nodeId)
+  const seen = new Set<string>()
+  while (current && !seen.has(current.id)) {
+    if (ministryIds.includes(current.id)) return true
+    seen.add(current.id)
+    current = current.parent_id ? byId.get(current.parent_id) : undefined
+  }
+  return false
+}
 
 export default function SchedulePage() {
   const { church, role } = useAuth()
@@ -167,7 +181,7 @@ export default function SchedulePage() {
               <div className="day-number"><span>{day.day}</span>{isToday && <small>TODAY</small>}</div>
               <div className="day-event-list">
                 {dayEvents.slice(0, 3).map((event) => <button key={event.id} className="calendar-event" type="button" onClick={(click) => { click.stopPropagation(); setSelectedEvent(event); setDayListDate(null) }} title={`${event.start_time ? `${formatTime(event.start_time)} · ` : ''}${event.title}`}>
-                  {event.start_time && <time>{formatTime(event.start_time)}</time>}<span>{event.title}</span>
+                  {event.start_time && <time>{formatTime(event.start_time)}</time>}<span>{event.title}</span><small className="calendar-event-fill-count">{filledCounts[event.id] ?? 0}/{slots.filter((slot) => slot.event_id === event.id).length}</small>
                 </button>)}
                 {dayEvents.length > 3 && <button className="more-events" type="button" onClick={(click) => { click.stopPropagation(); setDayListDate(day.key) }}>+{dayEvents.length - 3} more</button>}
               </div>
@@ -295,7 +309,7 @@ function DuplicateEventsDialog({ churchId, initialMonth, onClose }: { churchId: 
         const checked = selected[row.event.id] ?? !unavailable
         return <tr key={row.event.id}><td><input aria-label={`Include ${row.event.title}`} type="checkbox" checked={checked} disabled={unavailable || running} onChange={(event) => setSelected((current) => ({ ...current, [row.event.id]: event.target.checked }))} /></td><td>{formatDateLabel(row.event.event_date, { month: 'short', day: 'numeric', year: 'numeric' })}</td><td>{row.event.title}{row.event.start_time ? ` · ${formatTime(row.event.start_time)}` : ''}</td><td>{row.newDate ? formatDateLabel(row.newDate, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }) : '—'}</td><td>{row.newDate === null ? <span className="duplicate-no-match">No matching date</span> : row.alreadyExists ? <span className="duplicate-exists">Already exists</span> : 'Ready'}</td></tr>
       })}</tbody></table></div>}
-      <label className="duplicate-copy-option"><input type="checkbox" checked={copyAssignments} onChange={(event) => setCopyAssignments(event.target.checked)} disabled={running} /><span><strong>Copy assignments</strong><small>Volunteers who are now inactive or no longer have the slot’s tag are skipped.</small></span></label>
+      <label className="duplicate-copy-option"><input type="checkbox" checked={copyAssignments} onChange={(event) => setCopyAssignments(event.target.checked)} disabled={running} /><span><strong>Copy assignments</strong><small>Volunteers who are now inactive or no longer have the role’s tag are skipped.</small></span></label>
       {hasRun && <div className="duplicate-summary" role="status"><strong>{error ? 'Duplication stopped' : 'Duplication complete'}</strong><p>{summary.created} events created · {summary.skipped} events skipped · {summary.copied} assignments copied · {summary.assignmentsSkipped} assignments skipped</p>{targetCalendarMonth && <Link to={`/schedule?month=${targetCalendarMonth}`} onClick={onClose}>Open target month in calendar →</Link>}</div>}
       <div className="event-editor-actions"><button className="primary-button" type="button" onClick={() => void runDuplicate()} disabled={!inputsValid || loading || running || preview.every((row) => row.newDate === null || row.alreadyExists)}>{running ? 'Duplicating…' : hasRun ? 'Retry selected events' : 'Duplicate selected events'}<span aria-hidden="true">→</span></button><button className="cancel-button" type="button" onClick={onClose} disabled={running}>Close</button></div>
     </section>
@@ -401,7 +415,7 @@ function EventForm({ mode, churchId, initialDate, event, isAdmin, onClose, onSav
     eventObject.preventDefault()
     if (!isAdmin) return
     if (!title.trim() || !eventType.trim()) { setError('Enter an event title and type.'); return }
-    if (mode === 'create' && !hasSlots) { setError('Add at least one slot to your church structure before creating an event.'); return }
+    if (mode === 'create' && !hasSlots) { setError('Add at least one role to your church structure before creating an event.'); return }
     if (mode === 'edit') { await saveSingle(); return }
     if (recurrence === 'none') { await saveSingle(); return }
     await saveSeries(dates)
@@ -414,7 +428,7 @@ function EventForm({ mode, churchId, initialDate, event, isAdmin, onClose, onSav
     <aside ref={dialogRef} tabIndex={-1} className="event-editor" role="dialog" aria-modal="true" aria-labelledby="event-editor-heading">
       <div className="event-editor-heading"><div><p className="eyebrow">SCHEDULE</p><h2 id="event-editor-heading">{mode === 'edit' ? 'Edit event' : 'Create event'}</h2></div><button className="close-editor" type="button" aria-label="Close" onClick={onClose} disabled={busy}>×</button></div>
       {mode === 'create' && structureLoading && <p className="structure-check-loading">Checking your church structure…</p>}
-      {mode === 'create' && !structureLoading && !hasSlots && <div className="no-event-slots"><p>This church has no slots in its structure yet. Add tagged slots before creating an event.</p><Link to="/structure">Go to Structure <span aria-hidden="true">→</span></Link></div>}
+      {mode === 'create' && !structureLoading && !hasSlots && <div className="no-event-slots"><p>This church has no roles in its structure yet. Add tagged roles before creating an event.</p><Link to="/structure">Go to Structure <span aria-hidden="true">→</span></Link></div>}
       {error && <p className="message error event-form-error" role="alert">{error}</p>}
       {oneSaved && <p className="message success event-form-success" role="status">{mode === 'edit' ? 'Event changes saved.' : 'Event created.'}</p>}
       <form className="event-form" onSubmit={(formEvent) => void submit(formEvent)}>
@@ -445,21 +459,48 @@ function EventForm({ mode, churchId, initialDate, event, isAdmin, onClose, onSav
 }
 
 function EventDetailsPanel({ event, slots, filledCount, isAdmin, churchId, busy, actionError, onClose, onEdit, onDelete, onDeleteSeries }: { event: ScheduleEvent; slots: EventSlot[]; filledCount: number; isAdmin: boolean; churchId: string; busy: boolean; actionError: string; onClose: () => void; onEdit: () => void; onDelete: () => void; onDeleteSeries: () => void }) {
+  const { membership, role } = useAuth()
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const [assignmentData, setAssignmentData] = useState<Awaited<ReturnType<typeof loadSlotAssignmentWorkspace>> | null>(null)
+  const [assignmentError, setAssignmentError] = useState('')
+  const [assignmentBusy, setAssignmentBusy] = useState(false)
   const [seriesCount, setSeriesCount] = useState<number | null>(null)
   const [seriesCountLoading, setSeriesCountLoading] = useState(false)
   const [seriesError, setSeriesError] = useState('')
   const dialogRef = useDialogAccessibility<HTMLElement>(onClose)
+  const reloadAssignments = useCallback(() => {
+    setAssignmentError('')
+    return loadSlotAssignmentWorkspace(churchId, event.id, membership?.id ?? null).then((data) => {
+      setAssignmentData(data)
+      if (!data.assignments.length) console.warn(`[Sundayed] Event ${event.id}: 0 assignments loaded`)
+      if (!data.volunteers.length) console.warn(`[Sundayed] Event ${event.id}: 0 active volunteers loaded`)
+      if (!slots.length) console.warn(`[Sundayed] Event ${event.id}: 0 roles loaded`)
+      const candidateCount = slots.reduce((count, slot) => count + data.volunteers.filter((volunteer) => slot.tag_id && data.volunteerTags.some((tag) => tag.volunteer_id === volunteer.id && tag.tag_id === slot.tag_id)).length, 0)
+      if (slots.length && !candidateCount) console.warn(`[Sundayed] Event ${event.id}: 0 role candidates loaded`)
+    }).catch((error: unknown) => setAssignmentError(errorMessage(error)))
+  }, [churchId, event.id, membership?.id, slots.length])
+  useEffect(() => { void reloadAssignments() }, [reloadAssignments])
   const groups = useMemo(() => {
     const map = new Map<string, EventSlot[]>()
     for (const slot of [...slots].sort((a, b) => a.sort_order - b.sort_order)) {
-      const label = slot.group_label?.trim() || 'Other slots'
+      const label = slot.group_label?.trim() || 'Other roles'
       const group = map.get(label) ?? []
       group.push(slot)
       map.set(label, group)
     }
     return [...map.entries()]
   }, [slots])
+  const hasEditableRoles = Boolean(assignmentData && (isAdmin || slots.some((slot) => {
+    return Boolean(slot.node_id && isInMinistryScope(slot.node_id, assignmentData.ministryNodeIds, assignmentData.nodes))
+  })))
+  const assignmentHref = `/schedule/event/${event.id}?month=${event.event_date.slice(0, 7)}`
+
+  async function restoreRoles() {
+    setAssignmentBusy(true)
+    setAssignmentError('')
+    try { await addMissingEventRoles(churchId, event.id); await reloadAssignments() }
+    catch (error) { setAssignmentError(errorMessage(error)); setAssignmentBusy(false) }
+  }
 
   async function prepareSeriesDelete() {
     if (!event.series_id) return
@@ -479,13 +520,26 @@ function EventDetailsPanel({ event, slots, filledCount, isAdmin, churchId, busy,
     <aside ref={dialogRef} tabIndex={-1} className="event-detail-panel" role="dialog" aria-modal="true" aria-labelledby="event-detail-title">
       <div className="event-editor-heading"><div><p className="eyebrow">EVENT DETAILS</p><h2 id="event-detail-title">{event.title}</h2></div><button className="close-editor" type="button" aria-label="Close" onClick={onClose} disabled={busy}>×</button></div>
       <div className="event-type-chip">{event.event_type}</div>
-      <dl className="event-detail-grid"><div><dt>Date</dt><dd>{formatDateLabel(event.event_date, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}</dd></div><div><dt>Time</dt><dd>{event.start_time ? formatTime(event.start_time) : 'No start time'}</dd></div><div><dt>Overlap</dt><dd>{event.allow_overlap ? 'Overlap allowed' : 'No overlap'}</dd></div><div><dt>Slots</dt><dd>{slots.length} total · {filledCount} filled</dd></div></dl>
+      <dl className="event-detail-grid"><div><dt>Date</dt><dd>{formatDateLabel(event.event_date, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}</dd></div><div><dt>Time</dt><dd>{event.start_time ? formatTime(event.start_time) : 'No start time'}</dd></div><div><dt>Overlap</dt><dd>{event.allow_overlap ? 'Overlap allowed' : 'No overlap'}</dd></div><div><dt>Roles</dt><dd>{slots.length} total · {filledCount} filled</dd></div></dl>
       {event.series_id && <p className="series-note">↻ Part of a recurring series</p>}
       {event.notes && <div className="event-notes"><h3>Notes</h3><p>{event.notes}</p></div>}
-      <div className="event-slots-section"><h3>Event slots</h3>{groups.length === 0 ? <p className="no-event-slot-rows">No slots are attached to this event.</p> : groups.map(([group, groupSlots]) => <div className="event-slot-group" key={group}><h4>{group}</h4><ul>{groupSlots.map((slot) => <li key={slot.id}>{slot.label}</li>)}</ul></div>)}</div>
+      <div className="event-slots-section">
+        <h3>Assignments · {filledCount}/{slots.length} filled</h3>
+        {assignmentError ? <p className="message error" role="alert">{assignmentError} <button type="button" onClick={() => void reloadAssignments()}>Retry</button></p>
+          : !assignmentData ? <p>Loading roles and volunteers…</p>
+          : groups.length === 0 ? <div className="no-event-slot-rows"><p>This event has no roles yet. The ministry structure had no roles when the event was created.</p>{isAdmin && <><button className="primary-button" type="button" onClick={() => void restoreRoles()} disabled={assignmentBusy}>Add missing roles from structure</button><Link to="/structure">Open Structure</Link></>}</div>
+          : groups.map(([group, groupSlots]) => <div className="event-slot-group" key={group}><h4>{group}</h4><ul>{groupSlots.map((slot) => {
+            const current = assignmentData.assignments.find((item) => item.slot_id === slot.id)
+            const assignedName = current ? assignmentData.volunteers.find((volunteer) => volunteer.id === current.volunteer_id)?.name ?? 'Assigned volunteer' : 'Open'
+            return <li key={slot.id}><Link className="event-role-link" to={`${assignmentHref}&role=${encodeURIComponent(slot.id)}`}><strong>{slot.label}</strong><span>{assignedName}</span></Link></li>
+          })}</ul></div>)}
+      </div>
       {seriesError && <p className="message error" role="alert">{seriesError}</p>}
       {actionError && <p className="message error" role="alert">{actionError}</p>}
-      {isAdmin && <div className="event-detail-actions"><button className="secondary-button" type="button" onClick={onEdit} disabled={busy}>Edit event</button><button className="danger-button" type="button" onClick={() => { setConfirmDelete(true); setSeriesCount(null); setSeriesError('') }} disabled={busy}>Delete this event</button>{event.series_id && <button className="series-delete-button" type="button" onClick={() => { setConfirmDelete(false); setSeriesCount(null); void prepareSeriesDelete() }} disabled={busy || seriesCountLoading}>{seriesCountLoading ? 'Counting series…' : 'Delete this and all later events in the series'}</button>}</div>}
+      <div className="event-detail-actions">
+        {(isAdmin || role === 'leader') && <Link className="primary-button event-assign-link" to={assignmentHref}>{hasEditableRoles ? 'Assign volunteers' : 'View assignments'}<span aria-hidden="true">→</span></Link>}
+        {isAdmin && <><button className="secondary-button" type="button" onClick={onEdit} disabled={busy}>Edit event</button><button className="danger-button" type="button" onClick={() => { setConfirmDelete(true); setSeriesCount(null); setSeriesError('') }} disabled={busy}>Delete this event</button>{event.series_id && <button className="series-delete-button" type="button" onClick={() => { setConfirmDelete(false); setSeriesCount(null); void prepareSeriesDelete() }} disabled={busy || seriesCountLoading}>{seriesCountLoading ? 'Counting series…' : 'Delete this and all later events in the series'}</button>}</>}
+      </div>
       {confirmDelete && isAdmin && <div className="event-confirm-box"><p>Delete <strong>{event.title}</strong>? Its assignments will be removed.</p><button className="danger-button" type="button" onClick={onDelete} disabled={busy}>{busy ? 'Deleting…' : 'Delete event'}</button><button className="cancel-button" type="button" onClick={() => setConfirmDelete(false)} disabled={busy}>Cancel</button></div>}
       {seriesCount !== null && isAdmin && <div className="event-confirm-box series-confirm-box"><p>Delete this event and all later events in this series? <strong>{seriesCount} {seriesCount === 1 ? 'event' : 'events'}</strong> will be deleted, and their assignments will be removed.</p><button className="danger-button" type="button" onClick={onDeleteSeries} disabled={busy}>{busy ? 'Deleting…' : `Delete ${seriesCount} events`}</button><button className="cancel-button" type="button" onClick={() => setSeriesCount(null)} disabled={busy}>Cancel</button></div>}
     </aside>
@@ -654,3 +708,4 @@ function dateOrdinal(value: string) {
 function timeKey(value: string | null) {
   return value?.slice(0, 5) ?? ''
 }
+

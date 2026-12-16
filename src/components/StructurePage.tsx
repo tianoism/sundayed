@@ -162,7 +162,7 @@ export default function StructurePage() {
       <div className="structure-layout">
         <TagsPanel tags={data.tags} nodes={data.nodes} isAdmin={isAdmin} busy={busy} tagName={tagName} setTagName={setTagName} onAdd={addTag} onRename={handleRenameTag} onDelete={handleDeleteTag} />
         <section className="editor-panel">
-          <div className="panel-heading"><div><p className="eyebrow">MINISTRIES &amp; SLOTS</p><h2>Church structure</h2></div><span className="count-label">{busy ? 'Saving…' : `${data.nodes.length} ${data.nodes.length === 1 ? 'item' : 'items'}`}</span></div>
+          <div className="panel-heading"><div><p className="eyebrow">MINISTRIES &amp; ROLES</p><h2>Church structure</h2></div><span className="count-label">{busy ? 'Saving…' : `${data.nodes.length} ${data.nodes.length === 1 ? 'item' : 'items'}`}</span></div>
 
           {addingMinistry && isAdmin && <AddMinistryForm disabled={busy} onCancel={() => setAddingMinistry(false)} onSubmit={addMinistry} />}
 
@@ -195,7 +195,7 @@ function TagsPanel({ tags, nodes, isAdmin, busy, tagName, setTagName, onAdd, onR
   return (
     <section className="tags-panel">
       <div className="panel-heading"><div><p className="eyebrow">VOLUNTEER SKILLS</p><h2>Tags</h2></div><span className="count-label">{tags.length}</span></div>
-      <p className="panel-description">Tags help identify who can fill each slot.</p>
+      <p className="panel-description">Tags identify which volunteers can fill each role.</p>
       {isAdmin && <form className="tag-add-form" onSubmit={onAdd}><label className="sr-only" htmlFor="new-tag">New tag name</label><input id="new-tag" value={tagName} onChange={(event) => setTagName(event.target.value)} placeholder="Add a tag…" maxLength={60} required disabled={busy} /><button type="submit" aria-label="Add tag" disabled={busy || !tagName.trim()}>+</button></form>}
       {tags.length === 0 ? <p className="tags-empty">No tags yet.</p> : <ul className="tag-list">{tags.map((tag) => {
         const slots = nodes.filter((node) => node.tag_id === tag.id).length
@@ -203,7 +203,7 @@ function TagsPanel({ tags, nodes, isAdmin, busy, tagName, setTagName, onAdd, onR
         const isConfirming = confirmDeleteId === tag.id
         return <li key={tag.id} className="tag-row">
           {isEditing && isAdmin ? <form className="tag-edit-form" onSubmit={(event) => { event.preventDefault(); void onRename(tag, editName.trim()).then((saved) => { if (saved) setEditingId(null) }) }}><input aria-label={`Rename ${tag.name}`} value={editName} onChange={(event) => setEditName(event.target.value)} maxLength={60} required autoFocus /><button type="submit" aria-label="Save tag name" disabled={busy}>✓</button><button type="button" aria-label="Cancel rename" onClick={() => setEditingId(null)}>×</button></form> : <><span className="tag-dot" /><span className="tag-name">{tag.name}</span><span className="tag-usage">{slots}</span>{isAdmin && <div className="tag-actions"><button type="button" aria-label={`Rename ${tag.name}`} title="Rename tag" onClick={() => { setEditingId(tag.id); setEditName(tag.name); setConfirmDeleteId(null) }} disabled={busy}>✎</button><button type="button" aria-label={`Delete ${tag.name}`} title="Delete tag" onClick={() => { setConfirmDeleteId(tag.id); setEditingId(null) }} disabled={busy}>×</button></div>}</>}
-          {isConfirming && isAdmin && <div className="confirm-inline"><p>Delete <strong>{tag.name}</strong>? Slots using it will lose their tag.</p><div><button type="button" className="danger-button" onClick={() => void onDelete(tag).then((deleted) => { if (deleted) setConfirmDeleteId(null) })} disabled={busy}>Delete tag</button><button type="button" className="cancel-button" onClick={() => setConfirmDeleteId(null)} disabled={busy}>Cancel</button></div></div>}
+          {isConfirming && isAdmin && <div className="confirm-inline"><p>Delete <strong>{tag.name}</strong>? Roles using it will lose their tag.</p><div><button type="button" className="danger-button" onClick={() => void onDelete(tag).then((deleted) => { if (deleted) setConfirmDeleteId(null) })} disabled={busy}>Delete tag</button><button type="button" className="cancel-button" onClick={() => setConfirmDeleteId(null)} disabled={busy}>Cancel</button></div></div>}
         </li>
       })}</ul>}
       {isAdmin && <p className="tag-footnote">{tags.length === 1 ? '1 tag' : `${tags.length} tags`} in your church</p>}
@@ -225,7 +225,7 @@ function TreeNode({ node, depth, siblings, siblingIndex, nodes, childrenByParent
   const isExpanded = expanded.has(node.id)
   const [editing, setEditing] = useState(false)
   const [editName, setEditName] = useState(node.name)
-  const [addingChild, setAddingChild] = useState(false)
+  const [addingChild, setAddingChild] = useState<'branch' | 'role' | null>(null)
   const [addingSlots, setAddingSlots] = useState(false)
   const [converting, setConverting] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
@@ -245,33 +245,34 @@ function TreeNode({ node, depth, siblings, siblingIndex, nodes, childrenByParent
         {children.length ? (isExpanded ? '⌄' : '›') : <span />}
       </button>
       {editing && isAdmin ? <form className="tree-rename-form" onSubmit={(event) => void saveRename(event)}><input aria-label={`Rename ${node.name}`} value={editName} onChange={(event) => setEditName(event.target.value)} maxLength={100} required autoFocus /><button type="submit" aria-label="Save node name" disabled={busy}>✓</button><button type="button" aria-label="Cancel rename" onClick={() => { setEditing(false); setEditName(node.name) }}>×</button></form> : <><span className="tree-name">{node.name}</span>{depth === 0 && <span className="ministry-pill">MINISTRY</span>}</>}
-      {isSlot ? <><span className="slot-chip">{tags.find((tag) => tag.id === node.tag_id)?.name ?? 'Tag unavailable'}</span>{isAdmin && <select className="node-tag-select" aria-label={`Change ${node.name} tag`} value={node.tag_id ?? ''} disabled={busy} onChange={(event) => void onTagChange(node, event.target.value || null)}><option value="">Clear tag</option>{tags.map((tag) => <option key={tag.id} value={tag.id}>{tag.name}</option>)}</select>}</> : <span className="group-label">GROUP</span>}
+      {isSlot ? <><span className="slot-chip">{tags.find((tag) => tag.id === node.tag_id)?.name ?? 'Tag unavailable'}</span>{isAdmin && <select className="node-tag-select" aria-label={`Change ${node.name} tag`} value={node.tag_id ?? ''} disabled={busy} onChange={(event) => void onTagChange(node, event.target.value || null)}><option value="">Clear tag</option>{tags.map((tag) => <option key={tag.id} value={tag.id}>{tag.name}</option>)}</select>}</> : <span className="group-label">BRANCH</span>}
       {isAdmin && <div className="node-actions">
         {!editing && <button type="button" title="Rename" aria-label={`Rename ${node.name}`} onClick={() => { setEditName(node.name); setEditing(true) }} disabled={busy}>✎</button>}
-        {!isSlot && <button type="button" title="Add child" aria-label={`Add child to ${node.name}`} onClick={() => { setAddingChild((open) => !open); setAddingSlots(false) }} disabled={busy}>＋</button>}
-        {!isSlot && <button type="button" title="Add slots" aria-label={`Add slots to ${node.name}`} onClick={() => { setAddingSlots((open) => !open); setAddingChild(false) }} disabled={busy}>▤</button>}
-        {!isSlot && children.length === 0 && tags.length > 0 && <button type="button" title="Make this a slot" aria-label={`Make ${node.name} a slot`} onClick={() => setConverting((open) => !open)} disabled={busy}>◇</button>}
+        {!isSlot && <button type="button" title={depth === 0 ? 'Add branch' : 'Add sub-branch'} aria-label={`Add ${depth === 0 ? 'branch' : 'sub-branch'} under ${node.name}`} onClick={() => { setAddingChild((open) => open === 'branch' ? null : 'branch'); setAddingSlots(false) }} disabled={busy}>+ Add {depth === 0 ? 'branch' : 'sub-branch'}</button>}
+        {!isSlot && depth > 0 && <button type="button" title="Add role" aria-label={`Add role under ${node.name}`} onClick={() => { setAddingChild((open) => open === 'role' ? null : 'role'); setAddingSlots(false) }} disabled={busy}>+ Add role</button>}
+        {!isSlot && depth > 0 && <button type="button" title="Add several roles" aria-label={`Add several roles to ${node.name}`} onClick={() => { setAddingSlots((open) => !open); setAddingChild(null) }} disabled={busy}>Add several roles</button>}
+        {!isSlot && children.length === 0 && tags.length > 0 && <button type="button" title="Make this a role" aria-label={`Make ${node.name} a role`} onClick={() => setConverting((open) => !open)} disabled={busy}>◇</button>}
         <button type="button" title="Move up" aria-label={`Move ${node.name} up`} onClick={() => void onMove(siblings[siblingIndex - 1], node)} disabled={busy || siblingIndex === 0}>↑</button>
         <button type="button" title="Move down" aria-label={`Move ${node.name} down`} onClick={() => void onMove(node, siblings[siblingIndex + 1])} disabled={busy || siblingIndex === siblings.length - 1}>↓</button>
-        <button type="button" title="Delete" aria-label={`Delete ${node.name}`} onClick={() => { setConfirmDelete((open) => !open); setAddingChild(false); setAddingSlots(false) }} disabled={busy}>×</button>
+        <button type="button" title="Delete" aria-label={`Delete ${node.name}`} onClick={() => { setConfirmDelete((open) => !open); setAddingChild(null); setAddingSlots(false) }} disabled={busy}>×</button>
       </div>}
     </div>
 
-    {converting && isAdmin && <div className="tree-inline-form"><label htmlFor={`convert-${node.id}`}>Choose a tag to make this a slot</label><select id={`convert-${node.id}`} defaultValue="" disabled={busy} onChange={(event) => { if (event.target.value) void onTagChange(node, event.target.value).then((saved) => { if (saved) setConverting(false) }) }}><option value="" disabled>Choose a tag…</option>{tags.map((tag) => <option key={tag.id} value={tag.id}>{tag.name}</option>)}</select><button className="cancel-button" type="button" onClick={() => setConverting(false)}>Cancel</button></div>}
-    {addingChild && isAdmin && <AddChildForm node={node} tags={tags} disabled={busy} onCancel={() => setAddingChild(false)} onSubmit={onCreateChild} />}
+    {converting && isAdmin && <div className="tree-inline-form"><label htmlFor={`convert-${node.id}`}>Choose a tag to make this a role</label><select id={`convert-${node.id}`} defaultValue="" disabled={busy} onChange={(event) => { if (event.target.value) void onTagChange(node, event.target.value).then((saved) => { if (saved) setConverting(false) }) }}><option value="" disabled>Choose a tag…</option>{tags.map((tag) => <option key={tag.id} value={tag.id}>{tag.name}</option>)}</select><button className="cancel-button" type="button" onClick={() => setConverting(false)}>Cancel</button></div>}
+    {addingChild && isAdmin && <AddChildForm node={node} childLabel={addingChild} tags={tags} disabled={busy} onCancel={() => setAddingChild(null)} onSubmit={onCreateChild} />}
     {addingSlots && isAdmin && <AddSlotsForm node={node} tags={tags} disabled={busy} onCancel={() => setAddingSlots(false)} onSubmit={onAddSlots} />}
     {confirmDelete && isAdmin && <div className="tree-confirm"><span>Delete <strong>{node.name}</strong> and everything under it? <strong>{subtreeCount} {subtreeCount === 1 ? 'node' : 'nodes'}</strong> will be deleted.</span><button type="button" className="danger-button" onClick={() => void onDelete(node).then((deleted) => { if (deleted) setConfirmDelete(false) })} disabled={busy}>Delete {subtreeCount}</button><button type="button" className="cancel-button" onClick={() => setConfirmDelete(false)} disabled={busy}>Cancel</button></div>}
     {children.length > 0 && isExpanded && <div className="tree-children">{children.map((child, index) => <TreeNode key={child.id} node={child} depth={depth + 1} siblings={children} siblingIndex={index} nodes={nodes} childrenByParent={childrenByParent} tags={tags} isAdmin={isAdmin} busy={busy} expanded={expanded} onToggle={onToggle} onRename={onRename} onTagChange={onTagChange} onCreateChild={onCreateChild} onAddSlots={onAddSlots} onDelete={onDelete} onMove={onMove} />)}</div>}
   </div>
 }
 
-function AddChildForm({ node, tags, disabled, onCancel, onSubmit }: { node: MinistryNode; tags: ChurchTag[]; disabled: boolean; onCancel: () => void; onSubmit: (parent: MinistryNode, name: string, tagId: string | null) => Promise<boolean> }) {
+function AddChildForm({ node, childLabel, tags, disabled, onCancel, onSubmit }: { node: MinistryNode; childLabel: string; tags: ChurchTag[]; disabled: boolean; onCancel: () => void; onSubmit: (parent: MinistryNode, name: string, tagId: string | null) => Promise<boolean> }) {
   const [name, setName] = useState('')
   const [tagId, setTagId] = useState('')
   return <form className="tree-inline-form add-child-form" onSubmit={(event) => { event.preventDefault(); if (name.trim()) void onSubmit(node, name.trim(), tagId || null).then((created) => { if (created) onCancel() }) }}>
-    <label>New child</label><input aria-label="Child name" value={name} onChange={(event) => setName(event.target.value)} placeholder="Name" maxLength={100} required autoFocus />
-    <label>Kind</label><select aria-label="Child kind" value={tagId} onChange={(event) => setTagId(event.target.value)}><option value="">Group (no tag)</option>{tags.map((tag) => <option key={tag.id} value={tag.id}>Slot · {tag.name}</option>)}</select>
-    <button className="primary-button" type="submit" disabled={disabled || !name.trim()}>Add child</button><button className="cancel-button" type="button" onClick={onCancel}>Cancel</button>
+    <label>New {childLabel}</label><input aria-label={`${childLabel} name`} value={name} onChange={(event) => setName(event.target.value)} placeholder={`${childLabel[0].toUpperCase()}${childLabel.slice(1)} name`} maxLength={100} required autoFocus />
+    {childLabel === 'role' && <><label>Role tag</label><select aria-label="Role tag" value={tagId} onChange={(event) => setTagId(event.target.value)} required><option value="" disabled>Choose a volunteer skill…</option>{tags.map((tag) => <option key={tag.id} value={tag.id}>{tag.name}</option>)}</select></>}
+    <button className="primary-button" type="submit" disabled={disabled || !name.trim() || (childLabel === 'role' && !tagId)}>Add {childLabel}</button><button className="cancel-button" type="button" onClick={onCancel}>Cancel</button>
   </form>
 }
 
@@ -280,10 +281,10 @@ function AddSlotsForm({ node, tags, disabled, onCancel, onSubmit }: { node: Mini
   const [count, setCount] = useState(1)
   const [tagId, setTagId] = useState('')
   return <form className="tree-inline-form add-slots-form" onSubmit={(event) => { event.preventDefault(); if (baseName.trim() && tagId) void onSubmit(node, baseName.trim(), count, tagId).then((created) => { if (created) onCancel() }) }}>
-    <label>Base name</label><input aria-label="Slot base name" value={baseName} onChange={(event) => setBaseName(event.target.value)} placeholder="e.g. Backup" maxLength={80} required autoFocus />
-    <label>Count</label><input aria-label="Number of slots" type="number" min={1} max={50} value={count} onChange={(event) => setCount(Math.max(1, Math.min(50, Number(event.target.value))))} required />
-    <label>Tag</label><select aria-label="Slot tag" value={tagId} onChange={(event) => setTagId(event.target.value)} required><option value="" disabled>Choose a tag…</option>{tags.map((tag) => <option key={tag.id} value={tag.id}>{tag.name}</option>)}</select>
-    <button className="primary-button" type="submit" disabled={disabled || !baseName.trim() || !tagId}>Add slots</button><button className="cancel-button" type="button" onClick={onCancel}>Cancel</button>
+    <label>Base name</label><input aria-label="Role base name" value={baseName} onChange={(event) => setBaseName(event.target.value)} placeholder="e.g. Backup" maxLength={80} required autoFocus />
+    <label>Count</label><input aria-label="Number of roles" type="number" min={1} max={50} value={count} onChange={(event) => setCount(Math.max(1, Math.min(50, Number(event.target.value))))} required />
+    <label>Tag</label><select aria-label="Role tag" value={tagId} onChange={(event) => setTagId(event.target.value)} required><option value="" disabled>Choose a tag…</option>{tags.map((tag) => <option key={tag.id} value={tag.id}>{tag.name}</option>)}</select>
+    <button className="primary-button" type="submit" disabled={disabled || !baseName.trim() || !tagId}>Add several roles</button><button className="cancel-button" type="button" onClick={onCancel}>Cancel</button>
   </form>
 }
 

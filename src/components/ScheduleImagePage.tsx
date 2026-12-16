@@ -135,7 +135,7 @@ export default function ScheduleImagePage() {
       </section>
 
       {error && <div className="message error schedule-image-error" role="alert"><span>{error}</span><button className="inline-retry" type="button" onClick={() => void load()} disabled={loading}>Retry</button></div>}
-      {loading ? <div className="schedule-image-loading"><span className="loading-mark">✳</span><p>Loading this month’s events, slots, and assignments…</p></div> : !parts.length ? <div className="schedule-image-empty"><div className="empty-illustration" aria-hidden="true"><span>▤</span></div><h2>No schedule to show</h2><p>{emptyMessage}</p><Link className="primary-button" to="/schedule">Back to Schedule <span aria-hidden="true">→</span></Link></div> : <div className="schedule-image-previews">{parts.map((part) => <ScheduleImagePreview key={`${part.index}-${viewTitle}`} model={part.model} monthKey={monthKey} viewMode={mode} partNumber={parts.length > 1 ? part.index + 1 : null} />)}</div>}
+      {loading ? <div className="schedule-image-loading"><span className="loading-mark">✳</span><p>Loading this month’s events, roles, and assignments…</p></div> : !parts.length ? <div className="schedule-image-empty"><div className="empty-illustration" aria-hidden="true"><span>▤</span></div><h2>No schedule to show</h2><p>{emptyMessage}</p><Link className="primary-button" to="/schedule">Back to Schedule <span aria-hidden="true">→</span></Link></div> : <div className="schedule-image-previews">{parts.map((part) => <ScheduleImagePreview key={`${part.index}-${viewTitle}`} model={part.model} monthKey={monthKey} viewMode={mode} partNumber={parts.length > 1 ? part.index + 1 : null} />)}</div>}
     </section>
   )
 }
@@ -386,3 +386,4 @@ function shiftMonth(year: number, month: number, delta: number) {
   if (nextMonth > 12) { nextMonth = 1; nextYear += 1 }
   return { year: nextYear, month: nextMonth }
 }
+
