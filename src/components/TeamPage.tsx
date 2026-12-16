@@ -166,7 +166,7 @@ export default function TeamPage() {
           <form className="team-invite-form" onSubmit={handleInvite}>
             <fieldset disabled={busy || data.nodes.length === 0}>
               <label htmlFor="invite-email">Email address</label>
-              <input id="invite-email" type="email" autoComplete="email" placeholder="head@example.com" value={email} onChange={(event) => setEmail(event.target.value)} required />
+              <input id="invite-email" type="email" autoComplete="off" placeholder="head@example.com" value={email} onChange={(event) => setEmail(event.target.value)} required />
               <div className="checklist-heading"><span>Scope</span><span>Select at least one</span></div>
               <TreeChecklist nodes={data.nodes} selected={selectedInviteNodes} setSelected={setSelectedInviteNodes} disabled={busy} />
               {selectedInviteNodes.size === 0 && <p className="scope-required-note">Select at least one ministry or branch.</p>}

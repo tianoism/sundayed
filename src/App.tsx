@@ -149,7 +149,7 @@ function AuthPage({ mode, enabled }: { mode: 'login' | 'signup'; enabled: boolea
         </div>
         <form className="auth-form" onSubmit={handleSubmit}>
           <label htmlFor={`${mode}-email`}>Email address</label>
-          <input id={`${mode}-email`} type="email" autoComplete="email" placeholder="you@example.com" value={email} onChange={(event) => setEmail(event.target.value)} required />
+          <input id={`${mode}-email`} type="email" autoComplete="off" placeholder="you@example.com" value={email} onChange={(event) => setEmail(event.target.value)} required />
           <label htmlFor={`${mode}-password`}>Password</label>
           <input id={`${mode}-password`} type="password" autoComplete={isSignup ? 'new-password' : 'current-password'} placeholder={isSignup ? 'At least 8 characters' : 'Enter your password'} minLength={isSignup ? 8 : undefined} value={password} onChange={(event) => setPassword(event.target.value)} required />
           {isSignup && <small className="password-hint">Use at least 8 characters.</small>}
@@ -191,7 +191,7 @@ function ForgotPasswordPage({ enabled }: { enabled: boolean }) {
   return <section className="auth-layout recovery-layout"><div className="form-panel recovery-panel">
     <div className="form-heading"><span className="mobile-brand"><span className="brand-mark">s</span> sundayed</span><h2>Reset your password</h2><p>We’ll send a recovery link if an account matches.</p></div>
     {submitted ? <p className="message success recovery-neutral-message" role="status">If an account exists, an email was sent</p> : <form className="auth-form" onSubmit={submit}>
-      <label htmlFor="recovery-email">Email address</label><input id="recovery-email" type="email" autoComplete="email" placeholder="you@example.com" value={email} onChange={(event) => setEmail(event.target.value)} required />
+      <label htmlFor="recovery-email">Email address</label><input id="recovery-email" type="email" autoComplete="off" placeholder="you@example.com" value={email} onChange={(event) => setEmail(event.target.value)} required />
       <button className="primary-button" type="submit" disabled={!enabled || busy}>{busy ? 'Sending…' : 'Send recovery link'}<span aria-hidden="true">→</span></button>
     </form>}
     <p className="switch-mode"><Link to="/login">Back to sign in</Link></p>
@@ -332,7 +332,7 @@ function Onboarding() {
           <p>Create a home for your church community.</p>
           <form className="auth-form" onSubmit={setupChurch}>
             <label htmlFor="church-name">Church name</label>
-            <input id="church-name" type="text" placeholder="e.g. Grace Community Church" value={churchName} onChange={(event) => setChurchName(event.target.value)} maxLength={120} required />
+            <input id="church-name" type="text" autoComplete="off" placeholder="e.g. Grace Community Church" value={churchName} onChange={(event) => setChurchName(event.target.value)} maxLength={120} required />
             <button className="primary-button" type="submit" disabled={pending !== null}>
               {pending === 'church' ? 'Setting up…' : 'Set up your church'}<span aria-hidden="true">→</span>
             </button>
@@ -344,7 +344,7 @@ function Onboarding() {
           <p>Paste the invite link or its token to join.</p>
           <form className="auth-form" onSubmit={joinWithInvite}>
             <label htmlFor="invite-link">Invite link or token</label>
-            <input id="invite-link" type="text" placeholder="Paste invite link or token" value={inviteText} onChange={(event) => setInviteText(event.target.value)} required />
+            <input id="invite-link" type="text" autoComplete="off" placeholder="Paste invite link or token" value={inviteText} onChange={(event) => setInviteText(event.target.value)} required />
             <button className="secondary-button invite-button" type="submit" disabled={pending !== null}>
               {pending === 'invite' ? 'Joining…' : 'Join with invite'}<span aria-hidden="true">→</span>
             </button>

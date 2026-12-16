@@ -16,6 +16,7 @@ import type { ChurchTag, MinistryNode, StructureData } from '../lib/types'
 import { structureLevel } from '../lib/structureLevel'
 import { formatName, hasDuplicateName, nameKey } from '../lib/formatName'
 import { duplicateNameMessage } from '../lib/nameErrors'
+import { expandableNodeIds, reconcileExpandedNodes } from '../lib/structureExpansion'
 
 export default function StructurePage() {
   const { church, role } = useAuth()
@@ -24,6 +25,8 @@ export default function StructurePage() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
+  const [notice, setNotice] = useState('')
+  const noticeTimer = useRef<number | null>(null)
   const [tagName, setTagName] = useState('')
   const [addingMinistry, setAddingMinistry] = useState(false)
   const tagDuplicate = hasDuplicateName(tagName, data.tags)
@@ -36,7 +39,7 @@ export default function StructurePage() {
     try {
       const next = await loadStructure(church.id)
       setData(next)
-      setExpanded(new Set(next.nodes.filter((node) => next.nodes.some((item) => item.parent_id === node.id)).map((node) => node.id)))
+      setExpanded((current) => reconcileExpandedNodes(current, next.nodes))
     } catch (loadError) {
       setError(errorMessage(loadError))
     } finally {
@@ -45,6 +48,14 @@ export default function StructurePage() {
   }, [church])
 
   useEffect(() => { void refresh() }, [refresh])
+
+  useEffect(() => () => { if (noticeTimer.current !== null) window.clearTimeout(noticeTimer.current) }, [])
+
+  function announceAdded(message: string) {
+    setNotice(message)
+    if (noticeTimer.current !== null) window.clearTimeout(noticeTimer.current)
+    noticeTimer.current = window.setTimeout(() => setNotice(''), 4000)
+  }
 
   async function mutate(action: () => Promise<void>): Promise<boolean> {
     setBusy(true)
@@ -79,15 +90,16 @@ export default function StructurePage() {
     const cleanName = formatName(name)
     if (hasDuplicateName(cleanName, data.nodes)) return
     const nextOrder = data.nodes.filter((node) => node.parent_id === null).reduce((max, node) => Math.max(max, node.sort_order), -1) + 1
-    await mutate(async () => {
+    const added = await mutate(async () => {
       await createMinistryNode({ church_id: church.id, parent_id: null, name: cleanName, tag_id: null, sort_order: nextOrder })
       setAddingMinistry(false)
     })
+    if (added) announceAdded(`Added ${cleanName}`)
   }
 
   async function startExample() {
     if (!church) return
-    await mutate(() => createExampleStructure(church.id))
+    if (await mutate(() => createExampleStructure(church.id))) announceAdded('Example structure added')
   }
 
   async function handleRenameTag(tag: ChurchTag, name: string): Promise<boolean> {
@@ -108,9 +120,11 @@ export default function StructurePage() {
     if (hasDuplicateName(cleanName, data.nodes)) return false
     const siblings = data.nodes.filter((node) => node.parent_id === parent.id)
     const nextOrder = siblings.reduce((max, node) => Math.max(max, node.sort_order), -1) + 1
-    return mutate(async () => {
+    const added = await mutate(async () => {
       await createMinistryNode({ church_id: church.id, parent_id: parent.id, name: cleanName, tag_id: tagId, sort_order: nextOrder })
     })
+    if (added) announceAdded(`Added ${cleanName} under ${parent.name}`)
+    return added
   }
 
   async function handleAddSlots(parent: MinistryNode, baseName: string, count: number, tagId: string): Promise<boolean> {
@@ -127,12 +141,14 @@ export default function StructurePage() {
     if (collisions.length) { setError(`These role names are already used: ${[...new Set(collisions)].join(', ')}.`); return false }
     const siblings = data.nodes.filter((node) => node.parent_id === parent.id)
     const firstOrder = siblings.reduce((max, node) => Math.max(max, node.sort_order), -1) + 1
-    return mutate(async () => {
+    const added = await mutate(async () => {
       for (let index = 0; index < count; index += 1) {
         const name = names[index]
         await createMinistryNode({ church_id: church.id, parent_id: parent.id, name, tag_id: tagId, sort_order: firstOrder + index })
       }
     })
+    if (added) announceAdded(`Added ${names.join(', ')} under ${parent.name}`)
+    return added
   }
 
   async function handleNodeRename(node: MinistryNode, name: string): Promise<boolean> {
@@ -176,8 +192,9 @@ export default function StructurePage() {
     <section className="structure-page">
       <div className="structure-heading">
         <div><p className="eyebrow"><span className="eyebrow-dot" /> CHURCH SETUP</p><h1>Structure</h1><p className="structure-subtitle">Shape your ministries and the roles that serve within them.</p></div>
-        {isAdmin && data.nodes.length > 0 && <button className="primary-button heading-action" type="button" onClick={() => setAddingMinistry((open) => !open)} disabled={busy}>+ Add ministry</button>}
+        {data.nodes.length > 0 && <div className="structure-heading-actions"><button className="secondary-button" type="button" onClick={() => setExpanded(expandableNodeIds(data.nodes))} disabled={busy}>Expand all</button><button className="secondary-button" type="button" onClick={() => setExpanded(new Set())} disabled={busy}>Collapse all</button>{isAdmin && <button className="primary-button heading-action" type="button" onClick={() => setAddingMinistry((open) => !open)} disabled={busy}>+ Add ministry</button>}</div>}
       </div>
+      {notice && <p className="message success structure-added-notice" role="status" aria-live="polite">{notice}</p>}
 
       {!isAdmin && <div className="readonly-note"><span aria-hidden="true">◉</span> You can view your church structure. Only admins can make changes.</div>}
       {error && <div className="message error structure-error" role="alert"><span>{error}</span><button type="button" className="inline-retry" onClick={() => void refresh()} disabled={loading}>Reload</button></div>}
@@ -219,14 +236,14 @@ function TagsPanel({ tags, nodes, isAdmin, busy, tagName, setTagName, tagDuplica
     <section className="tags-panel">
       <div className="panel-heading"><div><p className="eyebrow">VOLUNTEER SKILLS</p><h2>Tags</h2></div><span className="count-label">{tags.length}</span></div>
       <p className="panel-description">Tags identify which volunteers can fill each role.</p>
-      {isAdmin && <form className="tag-add-form" onSubmit={onAdd}><label className="sr-only" htmlFor="new-tag">New tag name</label><input id="new-tag" value={tagName} onChange={(event) => setTagName(event.target.value)} onBlur={(event) => setTagName(formatName(event.target.value))} placeholder="Add a tag…" maxLength={60} required disabled={busy} /><button type="submit" aria-label="Add tag" disabled={busy || !tagName.trim() || tagDuplicate}>+</button>{tagDuplicate && <p className="inline-field-error" role="status">{duplicateNameMessage('tag', tagName)}</p>}</form>}
+      {isAdmin && <form className="tag-add-form" onSubmit={onAdd}><label className="sr-only" htmlFor="new-tag">New tag name</label><input id="new-tag" autoComplete="off" value={tagName} onChange={(event) => setTagName(event.target.value)} onBlur={(event) => setTagName(formatName(event.target.value))} placeholder="Add a tag…" maxLength={60} required disabled={busy} /><button type="submit" aria-label="Add tag" disabled={busy || !tagName.trim() || tagDuplicate}>+</button>{tagDuplicate && <p className="inline-field-error" role="status">{duplicateNameMessage('tag', tagName)}</p>}</form>}
       {tags.length === 0 ? <p className="tags-empty">No tags yet.</p> : <ul className="tag-list">{tags.map((tag) => {
         const slots = nodes.filter((node) => node.tag_id === tag.id).length
         const isEditing = editingId === tag.id
         const isConfirming = confirmDeleteId === tag.id
         const duplicate = hasDuplicateName(editName, tags, tag.id)
         return <li key={tag.id} className="tag-row">
-          {isEditing && isAdmin ? <form className="tag-edit-form" onSubmit={(event) => { event.preventDefault(); void onRename(tag, formatName(editName)).then((saved) => { if (saved) setEditingId(null) }) }}><input aria-label={`Rename ${tag.name}`} value={editName} onChange={(event) => setEditName(event.target.value)} onBlur={(event) => setEditName(formatName(event.target.value))} maxLength={60} required autoFocus /><button type="submit" aria-label="Save tag name" disabled={busy || duplicate}>✓</button><button type="button" aria-label="Cancel rename" onClick={() => setEditingId(null)}>×</button>{duplicate && <p className="inline-field-error" role="status">{duplicateNameMessage('tag', editName)}</p>}</form> : <><span className="tag-dot" /><span className="tag-name">{tag.name}</span><span className="tag-usage">{slots}</span>{isAdmin && <div className="tag-actions"><button type="button" aria-label={`Rename ${tag.name}`} title="Rename tag" onClick={() => { setEditingId(tag.id); setEditName(tag.name); setConfirmDeleteId(null) }} disabled={busy}>✎</button><button type="button" aria-label={`Delete ${tag.name}`} title="Delete tag" onClick={() => { setConfirmDeleteId(tag.id); setEditingId(null) }} disabled={busy}>×</button></div>}</>}
+          {isEditing && isAdmin ? <form className="tag-edit-form" onSubmit={(event) => { event.preventDefault(); void onRename(tag, formatName(editName)).then((saved) => { if (saved) setEditingId(null) }) }}><input autoComplete="off" aria-label={`Rename ${tag.name}`} value={editName} onChange={(event) => setEditName(event.target.value)} onBlur={(event) => setEditName(formatName(event.target.value))} maxLength={60} required autoFocus /><button type="submit" aria-label="Save tag name" disabled={busy || duplicate}>✓</button><button type="button" aria-label="Cancel rename" onClick={() => setEditingId(null)}>×</button>{duplicate && <p className="inline-field-error" role="status">{duplicateNameMessage('tag', editName)}</p>}</form> : <><span className="tag-dot" /><span className="tag-name">{tag.name}</span><span className="tag-usage">{slots}</span>{isAdmin && <div className="tag-actions"><button type="button" aria-label={`Rename ${tag.name}`} title="Rename tag" onClick={() => { setEditingId(tag.id); setEditName(tag.name); setConfirmDeleteId(null) }} disabled={busy}>✎</button><button type="button" aria-label={`Delete ${tag.name}`} title="Delete tag" onClick={() => { setConfirmDeleteId(tag.id); setEditingId(null) }} disabled={busy}>×</button></div>}</>}
           {isConfirming && isAdmin && <div className="confirm-inline"><p>Delete <strong>{tag.name}</strong>? Roles using it will lose their tag.</p><div><button type="button" className="danger-button" onClick={() => void onDelete(tag).then((deleted) => { if (deleted) setConfirmDeleteId(null) })} disabled={busy}>Delete tag</button><button type="button" className="cancel-button" onClick={() => setConfirmDeleteId(null)} disabled={busy}>Cancel</button></div></div>}
         </li>
       })}</ul>}
@@ -240,7 +257,7 @@ function AddMinistryForm({ nodes, disabled, onCancel, onSubmit }: { nodes: Minis
   const duplicate = hasDuplicateName(name, nodes)
   return <form className="add-ministry-form" onSubmit={(event) => { event.preventDefault(); const clean = formatName(name); if (clean && !duplicate) void onSubmit(clean) }}>
     <label htmlFor="new-ministry">Ministry name</label>
-    <input id="new-ministry" value={name} onChange={(event) => setName(event.target.value)} onBlur={(event) => setName(formatName(event.target.value))} maxLength={100} placeholder="e.g. Worship Team" required autoFocus />
+    <input id="new-ministry" autoComplete="off" value={name} onChange={(event) => setName(event.target.value)} onBlur={(event) => setName(formatName(event.target.value))} maxLength={100} placeholder="e.g. Worship Team" required autoFocus />
     {duplicate && <p className="inline-field-error" role="status">{duplicateNameMessage('structure', name)}</p>}
     <button className="primary-button" type="submit" disabled={disabled || !name.trim() || duplicate}>Add ministry</button><button className="cancel-button" type="button" onClick={onCancel} disabled={disabled}>Cancel</button>
   </form>
@@ -322,7 +339,7 @@ function TreeNode({ node, depth, siblings, siblingIndex, nodes, childrenByParent
         <button type="button" className={`tree-expander ${children.length ? '' : 'tree-expander-empty'}`} aria-label={`${isExpanded ? 'Collapse' : 'Expand'} ${node.name}`} aria-expanded={children.length ? isExpanded : undefined} onClick={() => children.length && onToggle(node.id)} disabled={!children.length}>
           {children.length ? (isExpanded ? '⌄' : '›') : <span />}
         </button>
-        {editing && isAdmin ? <form className="tree-rename-form" onSubmit={(event) => void saveRename(event)}><input aria-label={`Rename ${node.name}`} value={editName} onChange={(event) => setEditName(event.target.value)} onBlur={(event) => setEditName(formatName(event.target.value))} maxLength={100} required autoFocus /><button type="submit" aria-label="Save node name" title="Save name" disabled={busy || renameDuplicate}>✓</button><button type="button" aria-label="Cancel rename" title="Cancel rename" onClick={() => { setEditing(false); setEditName(node.name) }}>×</button></form> : <span className="tree-name" title={node.name}>{node.name}</span>}
+        {editing && isAdmin ? <form className="tree-rename-form" onSubmit={(event) => void saveRename(event)}><input autoComplete="off" aria-label={`Rename ${node.name}`} value={editName} onChange={(event) => setEditName(event.target.value)} onBlur={(event) => setEditName(formatName(event.target.value))} maxLength={100} required autoFocus /><button type="submit" aria-label="Save node name" title="Save name" disabled={busy || renameDuplicate}>✓</button><button type="button" aria-label="Cancel rename" title="Cancel rename" onClick={() => { setEditing(false); setEditName(node.name) }}>×</button></form> : <span className="tree-name" title={node.name}>{node.name}</span>}
         <span className={`structure-level-pill level-${level.toLowerCase()}`}>{level}</span>
         {isSlot ? <select className="node-tag-select" aria-label={`Change ${node.name} tag`} title={`Tag: ${tags.find((tag) => tag.id === node.tag_id)?.name ?? 'Tag unavailable'}`} value={node.tag_id ?? ''} disabled={!isAdmin || busy} onChange={(event) => void onTagChange(node, event.target.value || null)}><option value="">{node.tag_id ? 'Clear tag' : 'Choose a tag'}</option>{tags.map((tag) => <option key={tag.id} value={tag.id}>{tag.name}</option>)}</select> : null}
         {!isSlot && depth > 0 && children.length === 0 && isAdmin && tags.length > 0 && <select className="node-tag-select" aria-label={`Choose a tag to make ${node.name} a role`} title="Choose a tag to make this branch a role" value="" disabled={busy} onChange={(event) => { if (event.target.value) void onTagChange(node, event.target.value) }}><option value="">Choose a tag</option>{tags.map((tag) => <option key={tag.id} value={tag.id}>{tag.name}</option>)}</select>}
@@ -355,7 +372,7 @@ function AddChildForm({ node, nodes, childLabel, tags, disabled, onCancel, onSub
   const [tagId, setTagId] = useState('')
   const duplicate = hasDuplicateName(name, nodes)
   return <form className="tree-inline-form add-child-form" onSubmit={(event) => { event.preventDefault(); const clean = formatName(name); if (clean && !duplicate) void onSubmit(node, clean, tagId || null).then((created) => { if (created) onCancel() }) }}>
-    <label>New {childLabel}</label><input aria-label={`${childLabel} name`} value={name} onChange={(event) => setName(event.target.value)} onBlur={(event) => setName(formatName(event.target.value))} placeholder={`${childLabel[0].toUpperCase()}${childLabel.slice(1)} name`} maxLength={100} required autoFocus />
+    <label>New {childLabel}</label><input autoComplete="off" aria-label={`${childLabel} name`} value={name} onChange={(event) => setName(event.target.value)} onBlur={(event) => setName(formatName(event.target.value))} placeholder={`${childLabel[0].toUpperCase()}${childLabel.slice(1)} name`} maxLength={100} required autoFocus />
     {childLabel === 'role' && <><label>Role tag</label><select aria-label="Role tag" value={tagId} onChange={(event) => setTagId(event.target.value)} required><option value="" disabled>Choose a volunteer skill…</option>{tags.map((tag) => <option key={tag.id} value={tag.id}>{tag.name}</option>)}</select></>}
     {duplicate && <p className="inline-field-error" role="status">{duplicateNameMessage('structure', name)}</p>}
     <button className="primary-button" type="submit" disabled={disabled || !name.trim() || duplicate || (childLabel === 'role' && !tagId)}>Add {childLabel}</button><button className="cancel-button" type="button" onClick={onCancel}>Cancel</button>
@@ -375,7 +392,7 @@ function AddSlotsForm({ node, nodes, tags, disabled, onCancel, onSubmit }: { nod
     return collision
   }))]
   return <form className="tree-inline-form add-slots-form" onSubmit={(event) => { event.preventDefault(); if (formatName(baseName) && tagId && !collisions.length) void onSubmit(node, formatName(baseName), count, tagId).then((created) => { if (created) onCancel() }) }}>
-    <label>Base name</label><input aria-label="Role base name" value={baseName} onChange={(event) => setBaseName(event.target.value)} onBlur={(event) => setBaseName(formatName(event.target.value))} placeholder="e.g. Backup" maxLength={80} required />
+    <label>Base name</label><input autoComplete="off" aria-label="Role base name" value={baseName} onChange={(event) => setBaseName(event.target.value)} onBlur={(event) => setBaseName(formatName(event.target.value))} placeholder="e.g. Backup" maxLength={80} required />
     <label>Count</label><input aria-label="Number of roles" type="number" min={1} max={50} value={count} onChange={(event) => setCount(Math.max(1, Math.min(50, Number(event.target.value))))} required />
     <label>Tag</label><select aria-label="Role tag" value={tagId} onChange={(event) => setTagId(event.target.value)} required><option value="" disabled>Choose a tag…</option>{tags.map((tag) => <option key={tag.id} value={tag.id}>{tag.name}</option>)}</select>
     {collisions.length > 0 && <p className="inline-field-error" role="status">These role names are already used: {collisions.join(', ')}. No roles will be created.</p>}

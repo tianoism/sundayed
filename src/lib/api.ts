@@ -906,6 +906,12 @@ export async function loadScheduleEventsInRange(churchId: string, startDate: str
     .order('event_date').order('start_time').order('title').order('id').range(from, to))
 }
 
+export async function loadEventTypeValues(churchId: string): Promise<string[]> {
+  const rows = await loadPages<{ event_type: string }>((from, to) => client().from('events')
+    .select('event_type').eq('church_id', churchId).order('event_type').range(from, to))
+  return rows.map((row) => row.event_type).filter((value): value is string => Boolean(value))
+}
+
 export async function duplicateEvents(eventIds: string[], newDates: string[], copyAssignments: boolean): Promise<DuplicateEventsResult> {
   if (eventIds.length !== newDates.length) throw new Error('Each source event needs one destination date.')
   const { data, error } = await client().rpc('duplicate_events', {
