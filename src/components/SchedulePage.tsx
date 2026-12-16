@@ -15,6 +15,7 @@ import {
 } from '../lib/api'
 import { errorMessage, useAuth } from '../lib/AuthContext'
 import { useDialogAccessibility } from '../lib/useDialogAccessibility'
+import { isNodeWithinScope } from '../lib/ministryScope'
 import type { EventSlot, ScheduleEvent, ScheduleEventInput } from '../lib/types'
 
 type CalendarDate = { year: number; month: number; day: number }
@@ -23,18 +24,6 @@ type DateFailure = { date: string; message: string }
 
 const eventTypes = ['Sunday Service', 'Youth Service', 'Worship Night', 'Rehearsal', 'Link Up', 'Special Event']
 const weekDays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
-
-function isInMinistryScope(nodeId: string, ministryIds: string[], nodes: { id: string; parent_id: string | null }[]) {
-  const byId = new Map(nodes.map((node) => [node.id, node]))
-  let current = byId.get(nodeId)
-  const seen = new Set<string>()
-  while (current && !seen.has(current.id)) {
-    if (ministryIds.includes(current.id)) return true
-    seen.add(current.id)
-    current = current.parent_id ? byId.get(current.parent_id) : undefined
-  }
-  return false
-}
 
 export default function SchedulePage() {
   const { church, role } = useAuth()
@@ -491,7 +480,7 @@ function EventDetailsPanel({ event, slots, filledCount, isAdmin, churchId, busy,
     return [...map.entries()]
   }, [slots])
   const hasEditableRoles = Boolean(assignmentData && (isAdmin || slots.some((slot) => {
-    return Boolean(slot.node_id && isInMinistryScope(slot.node_id, assignmentData.ministryNodeIds, assignmentData.nodes))
+    return isNodeWithinScope(slot.node_id, assignmentData.ministryNodeIds, assignmentData.nodes)
   })))
   const assignmentHref = `/schedule/event/${event.id}?month=${event.event_date.slice(0, 7)}`
 

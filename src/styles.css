@@ -1067,3 +1067,29 @@ html[data-theme="dark"] .tag-actions button { border-color: var(--line); backgro
 .structure-row-field-error { margin: 0 8px 4px 40px; }
 .tag-add-form .inline-field-error, .tag-edit-form .inline-field-error { flex-basis: 100%; }
 html[data-theme="dark"] .inline-field-error { color: #ffb0a7; }
+.ministry-checklist { display: grid; gap: 0; }
+.scope-selected-count { position: sticky; z-index: 1; top: 0; padding: 7px 10px; border-bottom: 1px solid var(--line); background: var(--surface-muted); color: var(--ink); font-size: .9375rem; font-weight: 700; }
+.scope-tree-item { min-width: 0; }
+.scope-tree-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 44px; padding: 3px 8px 3px calc(6px + min(calc(var(--scope-depth, 0) * 13px), 78px)); border-bottom: 1px solid var(--line); }
+.scope-expand { display: grid; place-items: center; width: 40px; min-width: 40px; height: 40px; min-height: 40px; border: 0; border-radius: 4px; background: transparent; color: var(--ink); cursor: pointer; }
+.scope-expand:hover:not(:disabled) { background: var(--surface-muted); }
+.scope-expand:disabled { cursor: default; opacity: .35; }
+.scope-checklist-node { position: relative; display: flex; flex: 1 1 180px; align-items: center; gap: 9px; min-width: 0; min-height: 40px; padding: 0 4px; border-radius: 4px; color: var(--text); cursor: pointer; }
+.scope-checklist-node:hover { background: var(--surface-muted); }
+.scope-checklist-node > input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.scope-checklist-node input:checked + .checkmark { border-color: #416a4d; background: #416a4d; }
+.scope-checklist-node input:checked + .checkmark::after { width: 6px; height: 3px; border-bottom: 1.5px solid white; border-left: 1.5px solid white; content: ''; transform: rotate(-45deg) translate(1px, -1px); }
+.scope-checklist-node input:focus-visible + .checkmark { outline: 3px solid #527f5b; outline-offset: 2px; }
+.scope-checklist-node input:disabled + .checkmark { opacity: .8; }
+.scope-node-name { min-width: 0; overflow-wrap: anywhere; font-size: 1rem; }
+.scope-level { flex: 0 0 auto; margin-left: auto; padding: 3px 7px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface-muted); color: var(--ink); font-size: .75rem; font-weight: 700; }
+.scope-ministry { border-color: #d4c59f; background: #f8f3e8; color: #58471f; }
+.scope-branch { border-color: #b6c4b7; background: #edf3ed; color: #304b36; }
+.scope-covered-note, .scope-direct-roles { flex: 1 1 100%; margin-left: 46px; color: var(--muted); font-size: .9375rem; line-height: 1.35; }
+.scope-direct-roles { color: #73541b; }
+.scope-tree-children { border-left: 1px solid var(--line); }
+.scope-required-note { margin: 0; color: #9e3025; font-size: .9375rem; }
+html[data-theme="dark"] .scope-ministry { border-color: #81724d; background: #393323; color: #f0dba9; }
+html[data-theme="dark"] .scope-branch { border-color: #586b5b; background: #26372b; color: #d4e6d6; }
+html[data-theme="dark"] .scope-direct-roles { color: #f0d697; }
+html[data-theme="dark"] .scope-required-note { color: #ffb0a7; }

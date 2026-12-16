@@ -3,10 +3,12 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { loadScheduleImageData } from '../lib/api'
 import { errorMessage, useAuth } from '../lib/AuthContext'
 import { drawScheduleImage, waitForScheduleFonts, type ScheduleImageModel } from '../lib/scheduleImage'
+import { filterRowsByBranch, splitScheduleGroupLabel } from '../lib/scheduleImageRows'
 import type { EventSlot, ScheduleImageData, ScheduleImageEvent } from '../lib/types'
 
-type ViewMode = 'all' | 'ministry' | 'event'
-type ImageRow = { key: string; ministryId: string | null; ministryName: string; ministryOrder: number[]; sortOrder: number[]; label: string }
+type ViewMode = 'all' | 'ministry' | 'branch' | 'event'
+type ImageRow = { key: string; ministryId: string | null; ministryName: string; ministryOrder: number[]; sortOrder: number[]; branchPath: string; branchIds: string[]; label: string }
+type BranchOption = { id: string; label: string; sortOrder: number[] }
 
 export default function ScheduleImagePage() {
   const { church } = useAuth()
@@ -21,6 +23,7 @@ export default function ScheduleImagePage() {
   const [error, setError] = useState('')
   const [mode, setMode] = useState<ViewMode>('all')
   const [ministryId, setMinistryId] = useState('')
+  const [branchId, setBranchId] = useState('')
   const [eventId, setEventId] = useState('')
   const [hideEventsWithoutAssignments, setHideEventsWithoutAssignments] = useState(true)
   const [hideRowsWithoutAssignments, setHideRowsWithoutAssignments] = useState(false)
@@ -54,19 +57,28 @@ export default function ScheduleImagePage() {
   }, [data])
   const assignedEvents = useMemo(() => new Set((data?.assignments ?? []).map((assignment) => assignment.event_id)), [data?.assignments])
   const monthMinistries = useMemo(() => topLevelMinistries(data?.ministryNodes ?? []), [data?.ministryNodes])
+  const branchOptions = useMemo(() => data ? buildBranchOptions(data) : [], [data])
   const effectiveMinistryId = monthMinistries.some((item) => item.id === ministryId) ? ministryId : monthMinistries[0]?.id ?? ''
+  const effectiveBranchId = branchOptions.some((item) => item.id === branchId) ? branchId : branchOptions[0]?.id ?? ''
   const candidateEvents = useMemo(() => hideEventsWithoutAssignments ? sortedEvents.filter((event) => assignedEvents.has(event.id)) : sortedEvents, [sortedEvents, hideEventsWithoutAssignments, assignedEvents])
   const effectiveEventId = candidateEvents.some((event) => event.id === eventId) ? eventId : candidateEvents[0]?.id ?? ''
 
   const viewEvents = useMemo(() => {
     if (mode === 'event') return candidateEvents.filter((event) => event.id === effectiveEventId)
+    if (mode === 'branch' && !effectiveBranchId) return []
+    if (mode === 'branch' && data && effectiveBranchId) {
+      const nodeById = new Map(data.ministryNodes.map((node) => [node.id, node]))
+      const branchEvents = new Set(data.slots.filter((slot) => slot.node_id && getBranchIds(slot.node_id, nodeById).includes(effectiveBranchId)).map((slot) => slot.event_id))
+      return candidateEvents.filter((event) => branchEvents.has(event.id))
+    }
     return candidateEvents
-  }, [mode, candidateEvents, effectiveEventId])
+  }, [mode, candidateEvents, effectiveEventId, data, effectiveBranchId])
 
   const allRows = useMemo(() => data ? buildRows(data, viewEvents) : [], [data, viewEvents])
   const viewRows = useMemo(() => {
     let rows = allRows
     if (mode === 'ministry' && effectiveMinistryId) rows = rows.filter((row) => row.ministryId === effectiveMinistryId)
+    if (mode === 'branch') rows = effectiveBranchId ? filterRowsByBranch(rows, effectiveBranchId) : []
     if (hideRowsWithoutAssignments && data) {
       const activeSlotIds = new Set(data.slots.filter((slot) => viewEvents.some((event) => event.id === slot.event_id)).filter((slot) => assignmentNames.has(slot.id)).map((slot) => slot.id))
       const rowKeysWithAssignments = new Set<string>()
@@ -78,13 +90,14 @@ export default function ScheduleImagePage() {
       rows = rows.filter((row) => rowKeysWithAssignments.has(row.key))
     }
     return rows
-  }, [allRows, mode, effectiveMinistryId, hideRowsWithoutAssignments, data, viewEvents, assignmentNames])
+  }, [allRows, mode, effectiveMinistryId, effectiveBranchId, hideRowsWithoutAssignments, data, viewEvents, assignmentNames])
 
   const viewTitle = useMemo(() => {
     if (mode === 'ministry') return `By ministry · ${monthMinistries.find((item) => item.id === effectiveMinistryId)?.name ?? 'Choose a ministry'}`
+    if (mode === 'branch') return branchOptions.find((item) => item.id === effectiveBranchId)?.label ?? 'Choose a branch'
     if (mode === 'event') return `By event · ${candidateEvents.find((event) => event.id === effectiveEventId)?.title ?? 'Choose an event'}`
     return 'All ministries'
-  }, [mode, effectiveMinistryId, monthMinistries, candidateEvents, effectiveEventId])
+  }, [mode, effectiveMinistryId, monthMinistries, branchOptions, effectiveBranchId, candidateEvents, effectiveEventId])
 
   const parts = useMemo(() => {
     if (!viewEvents.length || !viewRows.length || !data || !church) return []
@@ -126,8 +139,9 @@ export default function ScheduleImagePage() {
       <section className="schedule-image-controls">
         <div className="image-month-controls"><button type="button" aria-label="Previous month" onClick={() => changeMonth(-1)}>‹</button><h2>{formatMonth(month.year, month.month)}</h2><button type="button" aria-label="Next month" onClick={() => changeMonth(1)}>›</button><button type="button" className="image-today-button" onClick={goToday}>Today</button></div>
         <div className="image-view-controls">
-          <label>View<select value={mode} onChange={(event) => setMode(event.target.value as ViewMode)}><option value="all">All ministries</option><option value="ministry">By ministry</option><option value="event">By event</option></select></label>
+          <label>View<select value={mode} onChange={(event) => setMode(event.target.value as ViewMode)}><option value="all">All ministries</option><option value="ministry">By ministry</option><option value="branch">By branch</option><option value="event">By event</option></select></label>
           {mode === 'ministry' && <label>Ministry<select value={effectiveMinistryId} onChange={(event) => setMinistryId(event.target.value)}><option value="">Choose ministry…</option>{monthMinistries.map((ministry) => <option key={ministry.id} value={ministry.id}>{ministry.name}</option>)}</select></label>}
+          {mode === 'branch' && <label>Branch<select value={effectiveBranchId} onChange={(event) => setBranchId(event.target.value)}><option value="">Choose branch…</option>{branchOptions.map((branch) => <option key={branch.id} value={branch.id}>{branch.label}</option>)}</select></label>}
           {mode === 'event' && <label>Event<select value={effectiveEventId} onChange={(event) => setEventId(event.target.value)}><option value="">Choose event…</option>{candidateEvents.map((event) => <option key={event.id} value={event.id}>{formatEventShortDate(event.event_date)} · {event.title}</option>)}</select></label>}
           <label className="image-check"><input type="checkbox" checked={hideEventsWithoutAssignments} onChange={(event) => setHideEventsWithoutAssignments(event.target.checked)} /><span className="small-check" />Hide events with no assignments</label>
           <label className="image-check"><input type="checkbox" checked={hideRowsWithoutAssignments} onChange={(event) => setHideRowsWithoutAssignments(event.target.checked)} /><span className="small-check" />Hide rows with no assignments</label>
@@ -173,7 +187,8 @@ function ScheduleImagePreview({ model, monthKey, viewMode, partNumber }: { model
   }
 
   function fileName() {
-    const slug = viewMode === 'all' ? 'all-ministries' : viewMode === 'ministry' ? 'by-ministry' : 'by-event'
+    const branchSlug = model.viewTitle.toLocaleLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
+    const slug = viewMode === 'all' ? 'all-ministries' : viewMode === 'ministry' ? 'by-ministry' : viewMode === 'branch' ? `branch-${branchSlug}` : 'by-event'
     return `sundayed-${monthKey}-${slug}${partNumber ? `-part-${partNumber}` : ''}.png`
   }
 
@@ -215,8 +230,6 @@ function ScheduleImagePreview({ model, monthKey, viewMode, partNumber }: { model
 function buildRows(data: ScheduleImageData, events: ScheduleImageEvent[]): ImageRow[] {
   const nodes = data.ministryNodes
   const nodeById = new Map(nodes.map((node) => [node.id, node]))
-  const roots = topLevelMinistries(nodes)
-  const rootByName = new Map(roots.map((root) => [root.name.trim().toLocaleLowerCase(), root]))
   const rows = new Map<string, ImageRow>()
   const slotsByEvent = new Map<string, EventSlot[]>()
   for (const slot of data.slots) {
@@ -236,12 +249,18 @@ function buildRows(data: ScheduleImageData, events: ScheduleImageEvent[]): Image
       if (rows.has(key)) continue
 
       const path = slot.node_id ? nodePath(slot.node_id, nodeById) : []
-      const root = path[0] ?? (slot.group_label ? rootByName.get(slot.group_label.trim().toLocaleLowerCase()) : undefined)
-      const ministryName = root?.name ?? slot.group_label?.trim() ?? 'Other ministries'
+      const root = path[0]
+      const branchPathFromTree = path.slice(1, -1).filter((node) => node.tag_id === null).map((node) => node.name).join(' > ')
+      const split = splitScheduleGroupLabel(slot.group_label, root?.name, branchPathFromTree)
+      const ministryName = root?.name ?? split.ministryName
       const ministryId = root?.id ?? null
+      const branchNodes = path.slice(1, -1).filter((node) => node.tag_id === null)
+      const branchIds = branchNodes.map((node) => node.id)
       const ministryOrder = root ? [root.sort_order] : [1_000_000]
-      const sortOrder = path.length ? path.map((node) => node.sort_order).concat([slot.sort_order, occurrence]) : [slot.sort_order, occurrence]
-      rows.set(key, { key, ministryId, ministryName, ministryOrder, sortOrder, label: slot.label })
+      const sortOrder = root
+        ? [root.sort_order, branchNodes.length ? 0 : -1, ...branchNodes.map((node) => node.sort_order), path[path.length - 1]?.sort_order ?? slot.sort_order, slot.sort_order, occurrence]
+        : [slot.sort_order, occurrence]
+      rows.set(key, { key, ministryId, ministryName, ministryOrder, sortOrder, branchPath: split.branchPath, branchIds, label: slot.label })
     }
   }
 
@@ -258,6 +277,31 @@ function buildRows(data: ScheduleImageData, events: ScheduleImageEvent[]): Image
   return result
 }
 
+function buildBranchOptions(data: ScheduleImageData): BranchOption[] {
+  const nodeById = new Map(data.ministryNodes.map((node) => [node.id, node]))
+  const rolesByBranch = new Map<string, BranchOption>()
+  for (const slot of data.slots) {
+    if (!slot.node_id) continue
+    const path = nodePath(slot.node_id, nodeById)
+    const root = path[0]
+    if (!root) continue
+    const branches = path.slice(1, -1).filter((node) => node.tag_id === null)
+    for (let index = 0; index < branches.length; index += 1) {
+      const branch = branches[index]
+      const parentPath = path.slice(0, path.indexOf(branch) + 1)
+      rolesByBranch.set(branch.id, {
+        id: branch.id,
+        label: parentPath.map((node) => node.name).join(' > '),
+        sortOrder: parentPath.map((node) => node.sort_order),
+      })
+    }
+  }
+  return [...rolesByBranch.values()].sort((a, b) => compareOrder(a.sortOrder, b.sortOrder) || a.label.localeCompare(b.label))
+}
+
+function getBranchIds(nodeId: string, nodeById: Map<string, ScheduleImageData['ministryNodes'][number]>) {
+  return nodePath(nodeId, nodeById).slice(1, -1).filter((node) => node.tag_id === null).map((node) => node.id)
+}
 function createSlotRowIndex(data: ScheduleImageData, events: ScheduleImageEvent[]) {
   const index = new Map<string, string>()
   const byEvent = new Map<string, EventSlot[]>()
@@ -302,11 +346,16 @@ function makeImageModel(churchName: string, monthTitle: string, viewTitle: strin
     }
   }
 
-  const groupedRows = new Map<string, { name: string; rows: ImageRow[] }>()
+  const groupedRows = new Map<string, { name: string; rows: ImageRow[]; branches: Map<string, ImageRow[]> }>()
   for (const row of rows) {
     const key = row.ministryId ?? `fallback:${row.ministryName}`
-    const group = groupedRows.get(key) ?? { name: row.ministryName, rows: [] }
-    group.rows.push(row)
+    const group = groupedRows.get(key) ?? { name: row.ministryName, rows: [], branches: new Map<string, ImageRow[]>() }
+    if (!row.branchPath) group.rows.push(row)
+    else {
+      const branch = group.branches.get(row.branchPath) ?? []
+      branch.push(row)
+      group.branches.set(row.branchPath, branch)
+    }
     groupedRows.set(key, group)
   }
   return {
@@ -321,7 +370,7 @@ function makeImageModel(churchName: string, monthTitle: string, viewTitle: strin
       title: event.title,
       cells: Object.fromEntries(rows.map((row) => [row.key, cellValues.get(`${event.id}\u0000${row.key}`) ?? ''])),
     })),
-    ministries: [...groupedRows.values()].map((group) => ({ name: group.name, rows: group.rows.map((row) => ({ key: row.key, label: row.label })) })),
+    ministries: [...groupedRows.values()].map((group) => ({ name: group.name, rows: group.rows.map((row) => ({ key: row.key, label: row.label })), branches: [...group.branches].map(([name, branchRows]) => ({ name, rows: branchRows.map((row) => ({ key: row.key, label: row.label })) })) })),
     openSlots,
   }
 }

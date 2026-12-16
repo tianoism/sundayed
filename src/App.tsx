@@ -434,7 +434,7 @@ function AppShell({ children, churchName, email, role }: { children: React.React
         <div className="shell-church"><span className="church-dot" />{churchName}</div>
         <div className="account-tools">
           <span className="account-email">{email}</span>
-          <span className={`role-badge role-${role}`}>{role === 'admin' ? 'Admin' : 'Ministry head'}</span>
+          <span className={`role-badge role-${role}`}>{role === 'admin' ? 'Admin' : 'Head'}</span>
           <button className="logout-button" type="button" onClick={handleSignOut} disabled={signingOut}>{signingOut ? 'Logging out…' : 'Log out'}</button>
           <DisplayMenu />
         </div>

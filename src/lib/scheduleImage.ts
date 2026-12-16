@@ -14,6 +14,12 @@ export type ScheduleImageRow = {
 export type ScheduleImageMinistry = {
   name: string
   rows: ScheduleImageRow[]
+  branches: ScheduleImageBranch[]
+}
+
+export type ScheduleImageBranch = {
+  name: string
+  rows: ScheduleImageRow[]
 }
 
 export type ScheduleImageModel = {
@@ -31,7 +37,7 @@ const colors = {
   forest: '#254e3b',
   muted: '#627267',
   line: '#cbd6cb',
-  band: '#e7eee5',
+  band: '#dce8dd',
   stripe: '#f4f7f2',
   white: '#ffffff',
 }
@@ -63,7 +69,7 @@ export function drawScheduleImage(canvas: HTMLCanvasElement, model: ScheduleImag
   const wrappedCells = new Map<string, string[]>()
   const rowHeights = new Map<string, number>()
   for (const ministry of model.ministries) {
-    for (const row of ministry.rows) {
+    for (const row of [...ministry.rows, ...ministry.branches.flatMap((branch) => branch.rows)]) {
       let maxLines = 1
       for (const event of model.events) {
         const text = event.cells[row.key] || '—'
@@ -76,6 +82,7 @@ export function drawScheduleImage(canvas: HTMLCanvasElement, model: ScheduleImag
       height += heightForRow
     }
     height += 31
+    height += ministry.branches.length * 25
   }
   height += 55
 
@@ -108,7 +115,7 @@ export function drawScheduleImage(canvas: HTMLCanvasElement, model: ScheduleImag
   context.fillRect(padX, headerY, width - padX * 2, headerHeight)
   context.strokeStyle = colors.line
   context.strokeRect(padX + 0.5, headerY + 0.5, width - padX * 2 - 1, headerHeight - 1)
-  drawCellText(context, 'MINISTRY / SLOT', padX + 11, headerY + 19, firstColumnWidth - 20, {
+  drawCellText(context, 'MINISTRY / BRANCH / ROLE', padX + 11, headerY + 19, firstColumnWidth - 20, {
     font: '700 10px "DM Sans Variable", sans-serif', color: colors.forest, lineHeight: 13, maxLines: 2,
   })
   model.events.forEach((event, index) => {
@@ -137,12 +144,13 @@ export function drawScheduleImage(canvas: HTMLCanvasElement, model: ScheduleImag
     context.fillText(ministry.name, padX + 11, y + 20)
     y += 31
 
-    for (const row of ministry.rows) {
+    const drawRows = (rows: ScheduleImageRow[], indent: number) => {
+    for (const row of rows) {
       const rowHeight = rowHeights.get(row.key) ?? 39
       context.fillStyle = globalRowIndex % 2 ? colors.stripe : colors.white
       context.fillRect(padX, y, width - padX * 2, rowHeight)
       drawLine(context, padX, y + rowHeight, width - padX, y + rowHeight)
-      drawCellText(context, row.label, padX + 21, y + rowHeight / 2, firstColumnWidth - 31, {
+      drawCellText(context, row.label, padX + indent, y + rowHeight / 2, firstColumnWidth - indent - 10, {
         font: '500 11px "DM Sans Variable", sans-serif', color: colors.ink, lineHeight: 14, maxLines: 2, verticalAlign: 'middle',
       })
       model.events.forEach((event, eventIndex) => {
@@ -156,6 +164,19 @@ export function drawScheduleImage(canvas: HTMLCanvasElement, model: ScheduleImag
       })
       y += rowHeight
       globalRowIndex += 1
+    }
+    }
+
+    drawRows(ministry.rows, 21)
+    for (const branch of ministry.branches) {
+      context.fillStyle = '#f2f5f1'
+      context.fillRect(padX, y, width - padX * 2, 25)
+      drawLine(context, padX, y, width - padX, y)
+      context.fillStyle = colors.forest
+      context.font = '600 10px "DM Sans Variable", sans-serif'
+      context.fillText(branch.name, padX + 17, y + 17)
+      y += 25
+      drawRows(branch.rows, 31)
     }
   }
 

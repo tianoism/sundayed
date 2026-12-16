@@ -334,7 +334,7 @@ export async function loadTeamData(churchId: string, isAdmin: boolean): Promise<
 }
 
 export async function createTeamInvite(churchId: string, email: string, ministryNodeIds: string[]): Promise<TeamInvite> {
-  if (!ministryNodeIds.length) throw new Error('Select at least one ministry for this ministry head.')
+  if (!ministryNodeIds.length) throw new Error('Select at least one ministry or branch for this head.')
   const normalizedEmail = email.trim().toLowerCase()
   const { data, error } = await client().from('invites').insert({
     church_id: churchId,
@@ -889,7 +889,7 @@ export async function loadScheduleImageData(churchId: string, monthStart: string
   const ministryNodes: ScheduleImageData['ministryNodes'] = []
   for (let offset = 0; ; offset += 1000) {
     const { data, error } = await client().from('ministry_nodes')
-      .select('id, parent_id, name, sort_order').eq('church_id', churchId)
+      .select('id, parent_id, name, tag_id, sort_order').eq('church_id', churchId)
       .order('sort_order').order('name').order('id').range(offset, offset + 999)
     if (error) throw error
     const page = (data ?? []) as ScheduleImageData['ministryNodes']

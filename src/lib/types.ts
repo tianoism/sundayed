@@ -212,7 +212,7 @@ export type ScheduleImageData = {
   slots: EventSlot[]
   assignments: ScheduleImageAssignment[]
   volunteers: VolunteerName[]
-  ministryNodes: Pick<MinistryNode, 'id' | 'parent_id' | 'name' | 'sort_order'>[]
+  ministryNodes: Pick<MinistryNode, 'id' | 'parent_id' | 'name' | 'tag_id' | 'sort_order'>[]
 }
 
 export type AuthContextValue = {

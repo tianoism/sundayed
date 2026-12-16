@@ -3,6 +3,7 @@ import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { addEventRole, addMissingEventRoles, loadAssignmentPageData, previewMissingEventRoles, removeEventRole, setSlotAssignment } from '../lib/api'
 import { errorMessage, useAuth } from '../lib/AuthContext'
 import { assignmentCandidates, overlapOptionLabel, overlappingRoles } from '../lib/assignmentCandidates'
+import { isNodeWithinScope } from '../lib/ministryScope'
 import type { EventSlot, MinistryNode, ScheduleImageAssignment, Volunteer } from '../lib/types'
 
 type PageData = Awaited<ReturnType<typeof loadAssignmentPageData>>
@@ -49,7 +50,7 @@ export default function EventAssignmentsPage() {
   const nodeById = useMemo(() => new Map(data?.nodes.map((node) => [node.id, node]) ?? []), [data?.nodes])
   const currentBySlot = useMemo(() => new Map(data?.assignments.map((assignment) => [assignment.slot_id, assignment]) ?? []), [data?.assignments])
   const volunteerById = useMemo(() => new Map(data?.volunteers.map((volunteer) => [volunteer.id, volunteer]) ?? []), [data?.volunteers])
-  const canEdit = useCallback((slot: EventSlot) => isAdmin || isNodeWithinMinistries(slot.node_id, data?.ministryNodeIds ?? [], nodeById), [data?.ministryNodeIds, isAdmin, nodeById])
+  const canEdit = useCallback((slot: EventSlot) => isAdmin || isNodeWithinScope(slot.node_id, data?.ministryNodeIds ?? [], data?.nodes ?? []), [data?.ministryNodeIds, data?.nodes, isAdmin])
   const groups = useMemo(() => groupSlots(data?.slots ?? [], nodeById), [data?.slots, nodeById])
   const filledCount = currentBySlot.size
   const overlaps = useMemo(() => data ? getOverlapSummary(data.assignments, data.slots, volunteerById) : [], [data, volunteerById])
@@ -59,7 +60,7 @@ export default function EventAssignmentsPage() {
     return data.nodes.filter((node) => node.tag_id && !present.has(node.id) && canEdit({ id: '', event_id: id, label: node.name, group_label: null, sort_order: node.sort_order, tag_id: node.tag_id, node_id: node.id }))
       .sort((a, b) => a.name.localeCompare(b.name))
   }, [canEdit, data, id])
-  const canEditStructure = Boolean(data && (isAdmin || data.nodes.some((node) => node.tag_id && isNodeWithinMinistries(node.id, data.ministryNodeIds, nodeById))))
+  const canEditStructure = Boolean(data && (isAdmin || data.nodes.some((node) => node.tag_id && isNodeWithinScope(node.id, data.ministryNodeIds, data.nodes))))
 
   useEffect(() => {
     const target = searchParams.get('role')
@@ -144,7 +145,7 @@ export default function EventAssignmentsPage() {
     {pageActionError && <div className="message error" role="alert">{pageActionError}</div>}
     {data.slots.length === 0 ? <div className="assignment-empty"><h2>This event has no roles yet.</h2><p>The ministry structure had no roles when this event was created.</p>{isAdmin && <button className="primary-button" type="button" onClick={() => void showMissingRoles()} disabled={busyAction}>Add missing roles from structure</button>}{isAdmin && missingRoles && <MissingRolesPreview roles={missingRoles} busy={busyAction} onCancel={() => setMissingRoles(null)} onConfirm={() => void confirmMissingRoles()} />}</div> : <>
       {(data.slots.some(canEdit) || canEditStructure) && <div className="assignment-toolbar"><button className="secondary-button" type="button" onClick={() => setAddRoleOpen((open) => !open)} disabled={!availableNodes.length || busyAction}>+ Add role</button>{isAdmin && <button className="secondary-button" type="button" onClick={() => void showMissingRoles()} disabled={busyAction}>Add missing roles from structure</button>}</div>}
-      {addRoleOpen && <form className="assignment-inline-form" onSubmit={(event) => void submitAddRole(event)}><label htmlFor="add-event-role">Choose a tagged role from Structure</label><select id="add-event-role" value={selectedNodeId} onChange={(event) => setSelectedNodeId(event.target.value)} required><option value="">Select a role…</option>{availableNodes.map((node) => <option key={node.id} value={node.id}>{nodePath(node.id, nodeById).join(' > ')}</option>)}</select><button className="primary-button" type="submit" disabled={busyAction || !selectedNodeId}>{busyAction ? 'Adding…' : 'Add role'}</button><button className="cancel-button" type="button" onClick={() => setAddRoleOpen(false)}>Cancel</button>{!availableNodes.length && <p>No unlisted tagged roles are available in your assigned ministries.</p>}</form>}
+      {addRoleOpen && <form className="assignment-inline-form" onSubmit={(event) => void submitAddRole(event)}><label htmlFor="add-event-role">Choose a tagged role from Structure</label><select id="add-event-role" value={selectedNodeId} onChange={(event) => setSelectedNodeId(event.target.value)} required><option value="">Select a role…</option>{availableNodes.map((node) => <option key={node.id} value={node.id}>{nodePath(node.id, nodeById).join(' > ')}</option>)}</select><button className="primary-button" type="submit" disabled={busyAction || !selectedNodeId}>{busyAction ? 'Adding…' : 'Add role'}</button><button className="cancel-button" type="button" onClick={() => setAddRoleOpen(false)}>Cancel</button>{!availableNodes.length && <p>No unlisted tagged roles are available in your assigned scope.</p>}</form>}
       {isAdmin && missingRoles && <MissingRolesPreview roles={missingRoles} busy={busyAction} onCancel={() => setMissingRoles(null)} onConfirm={() => void confirmMissingRoles()} />}
       <div className="assignment-ministry-list">{groups.map((group) => <section className="assignment-ministry-card" key={group.id}>
         <header><p className="eyebrow">MINISTRY</p><h2>{group.name}</h2></header>
@@ -183,26 +184,15 @@ function AssignmentRole({ slot, data, editable, rowState, onSave, onRemove, remo
       {!slot.tag_id && candidates.length > 0 && <p className="assignment-empty-candidates">All active volunteers are listed because this role has no tag. <Link to="/structure">Set a tag on Structure</Link></p>}
       {currentCollision.length > 0 && data.event.allow_overlap && <span className="assignment-overlap-warning" title={`Also assigned to: ${currentCollision.join('; ')}`} aria-label={`Overlap warning: ${currentCollision.join('; ')}`}>⚠ Assigned to another role</span>}
       <div className="assignment-save-state" aria-live="polite">{rowState?.saving && 'Saving…'}{!rowState?.saving && rowState?.message}{rowState?.error && <span role="alert">{rowState.error}</span>}</div>
-      {assignment && <button className="small-action remove-action" type="button" onClick={() => onSave(null)} disabled={rowState?.saving}>Unassign</button>}
+    {assignment && <button className="small-action remove-action" type="button" onClick={() => onSave(null)} disabled={rowState?.saving}>Unassign</button>}
       {assignment && <button className="small-action" type="button" onClick={onRemove} disabled={rowState?.saving || removingBusy}>Remove role</button>}
       {removing && <div className="assignment-role-confirm"><p>Remove “{slot.label}” from this event? Its assignment will also be removed.</p><button className="danger-button" type="button" onClick={onConfirmRemove} disabled={removingBusy}>Remove role</button><button className="cancel-button" type="button" onClick={onCancelRemove} disabled={removingBusy}>Cancel</button></div>}
-    </div> : <p className="assignment-readonly">{current?.name ?? 'Unassigned'} <span>Read-only — this role is outside your assigned ministries.</span></p>}
+    </div> : <p className="assignment-readonly">{current?.name ?? 'Unassigned'} <span>Only a head of this part of the structure can change it.</span></p>}
   </article>
 }
 
 function MissingRolesPreview({ roles, busy, onCancel, onConfirm }: { roles: Array<Pick<EventSlot, 'event_id' | 'node_id' | 'label' | 'tag_id' | 'sort_order' | 'group_label'>>; busy: boolean; onCancel: () => void; onConfirm: () => void }) {
   return <section className="missing-roles-preview"><h3>{roles.length ? `Add ${roles.length} missing ${roles.length === 1 ? 'role' : 'roles'}?` : 'No tagged structure roles are missing from this event.'}</h3>{roles.length > 0 && <ul>{roles.map((role) => <li key={role.node_id}>{[role.group_label, role.label].filter(Boolean).join(' > ')}</li>)}</ul>}<div>{roles.length > 0 && <button className="primary-button" type="button" onClick={onConfirm} disabled={busy}>{busy ? 'Adding…' : 'Confirm add'}</button>}<button className="cancel-button" type="button" onClick={onCancel} disabled={busy}>Close</button></div></section>
-}
-
-function isNodeWithinMinistries(nodeId: string | null, ministryIds: string[], byId: Map<string, MinistryNode>) {
-  let node = nodeId ? byId.get(nodeId) : undefined
-  const visited = new Set<string>()
-  while (node && !visited.has(node.id)) {
-    if (ministryIds.includes(node.id)) return true
-    visited.add(node.id)
-    node = node.parent_id ? byId.get(node.parent_id) : undefined
-  }
-  return false
 }
 
 function nodePath(nodeId: string, byId: Map<string, MinistryNode>) {
