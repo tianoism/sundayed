@@ -37,8 +37,8 @@ const colors = {
   forest: '#254e3b',
   muted: '#627267',
   line: '#cbd6cb',
-  band: '#dce8dd',
-  stripe: '#f4f7f2',
+  band: '#254e3b',
+  branch: '#e7efe8',
   white: '#ffffff',
 }
 
@@ -111,19 +111,19 @@ export function drawScheduleImage(canvas: HTMLCanvasElement, model: ScheduleImag
   context.fillText(subtitle, padX, top + 96)
 
   const headerY = tableTop
-  context.fillStyle = '#f0f4ee'
+  context.fillStyle = '#f7f8f6'
   context.fillRect(padX, headerY, width - padX * 2, headerHeight)
   context.strokeStyle = colors.line
   context.strokeRect(padX + 0.5, headerY + 0.5, width - padX * 2 - 1, headerHeight - 1)
   drawCellText(context, 'MINISTRY / BRANCH / ROLE', padX + 11, headerY + 19, firstColumnWidth - 20, {
-    font: '700 10px "DM Sans Variable", sans-serif', color: colors.forest, lineHeight: 13, maxLines: 2,
+    font: '700 10px "DM Sans Variable", sans-serif', color: colors.ink, lineHeight: 13, maxLines: 2,
   })
   model.events.forEach((event, index) => {
     const x = padX + firstColumnWidth + index * eventColumnWidth
     if (index > 0) drawLine(context, x, headerY, x, headerY + headerHeight)
     const dateText = formatEventDate(event.date)
     drawCellText(context, dateText, x + 10, headerY + 17, eventColumnWidth - 18, {
-      font: '700 11px "DM Sans Variable", sans-serif', color: colors.forest, lineHeight: 14, maxLines: 2,
+      font: '700 11px "DM Sans Variable", sans-serif', color: colors.ink, lineHeight: 14, maxLines: 2,
     })
     drawCellText(context, event.time ? formatEventTime(event.time) : 'All day', x + 10, headerY + 43, eventColumnWidth - 18, {
       font: '600 10px "DM Sans Variable", sans-serif', color: colors.muted, lineHeight: 13, maxLines: 1,
@@ -139,7 +139,7 @@ export function drawScheduleImage(canvas: HTMLCanvasElement, model: ScheduleImag
     context.fillStyle = colors.band
     context.fillRect(padX, y, width - padX * 2, 31)
     drawLine(context, padX, y, width - padX, y)
-    context.fillStyle = colors.forest
+    context.fillStyle = colors.white
     context.font = '700 11px "DM Sans Variable", sans-serif'
     context.fillText(ministry.name, padX + 11, y + 20)
     y += 31
@@ -147,11 +147,11 @@ export function drawScheduleImage(canvas: HTMLCanvasElement, model: ScheduleImag
     const drawRows = (rows: ScheduleImageRow[], indent: number) => {
     for (const row of rows) {
       const rowHeight = rowHeights.get(row.key) ?? 39
-      context.fillStyle = globalRowIndex % 2 ? colors.stripe : colors.white
+      context.fillStyle = colors.white
       context.fillRect(padX, y, width - padX * 2, rowHeight)
       drawLine(context, padX, y + rowHeight, width - padX, y + rowHeight)
       drawCellText(context, row.label, padX + indent, y + rowHeight / 2, firstColumnWidth - indent - 10, {
-        font: '500 11px "DM Sans Variable", sans-serif', color: colors.ink, lineHeight: 14, maxLines: 2, verticalAlign: 'middle',
+        font: '400 11px "DM Sans Variable", sans-serif', color: colors.ink, lineHeight: 14, maxLines: 2, verticalAlign: 'middle',
       })
       model.events.forEach((event, eventIndex) => {
         const x = padX + firstColumnWidth + eventIndex * eventColumnWidth
@@ -159,7 +159,7 @@ export function drawScheduleImage(canvas: HTMLCanvasElement, model: ScheduleImag
         const key = `${row.key}|${event.id}`
         const lines = wrappedCells.get(key) ?? ['—']
         drawCellLines(context, lines, x + 10, y + rowHeight / 2, eventColumnWidth - 18, {
-          font: '600 11px "DM Sans Variable", sans-serif', color: event.cells[row.key] ? colors.ink : '#8b978d', lineHeight: 15, verticalAlign: 'middle',
+          font: '700 11px "DM Sans Variable", sans-serif', color: event.cells[row.key] ? colors.ink : '#627267', lineHeight: 15, verticalAlign: 'middle',
         })
       })
       y += rowHeight
@@ -169,7 +169,7 @@ export function drawScheduleImage(canvas: HTMLCanvasElement, model: ScheduleImag
 
     drawRows(ministry.rows, 21)
     for (const branch of ministry.branches) {
-      context.fillStyle = '#f2f5f1'
+      context.fillStyle = colors.branch
       context.fillRect(padX, y, width - padX * 2, 25)
       drawLine(context, padX, y, width - padX, y)
       context.fillStyle = colors.forest

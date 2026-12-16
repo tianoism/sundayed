@@ -1,5 +1,5 @@
 import { Children, cloneElement, forwardRef, isValidElement, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type HTMLAttributes, type InputHTMLAttributes, type KeyboardEvent as ReactKeyboardEvent, type LabelHTMLAttributes, type MouseEvent as ReactMouseEvent, type ReactElement, type ReactNode, type Ref, type SelectHTMLAttributes } from 'react'
-import { ArrowLeft, ArrowRight, ArrowUp, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Download, Ellipsis, Eye, GitBranch, Menu as MenuIcon, Pencil, RefreshCw, Search, Sparkles, TableProperties, Upload, UserRound, UsersRound, X, Check } from 'lucide-react'
+import { ArrowLeft, ArrowRight, ArrowUp, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Download, Ellipsis, Eye, EyeOff, GitBranch, Menu as MenuIcon, Pencil, RefreshCw, Search, Sparkles, TableProperties, Upload, UserRound, UsersRound, X, Check } from 'lucide-react'
 
 type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger'
 type ButtonSize = 'small' | 'medium' | 'large'
@@ -151,7 +151,7 @@ export function DirectionalIcon({ direction = 'right', size = 18 }: { direction?
   return <Icon size={size} strokeWidth={1.8} aria-hidden="true" />
 }
 
-const standardIcons = { sparkles: Sparkles, refresh: RefreshCw, download: Download, table: TableProperties, search: Search, users: UsersRound, sortUp: ArrowUp, upload: Upload, eye: Eye, close: X, ellipsis: Ellipsis, check: Check, moveUp: ChevronUp, moveDown: ChevronDown, edit: Pencil, schedule: CalendarDays, structure: GitBranch, person: UserRound, menu: MenuIcon, arrowRight: ArrowRight }
+const standardIcons = { sparkles: Sparkles, refresh: RefreshCw, download: Download, table: TableProperties, search: Search, users: UsersRound, sortUp: ArrowUp, upload: Upload, eye: Eye, eyeOff: EyeOff, close: X, ellipsis: Ellipsis, check: Check, moveUp: ChevronUp, moveDown: ChevronDown, edit: Pencil, schedule: CalendarDays, structure: GitBranch, person: UserRound, menu: MenuIcon, arrowRight: ArrowRight }
 export function StandardIcon({ name, size = 18 }: { name: keyof typeof standardIcons; size?: number }) {
   const Icon = standardIcons[name]
   return <Icon size={size} strokeWidth={1.8} aria-hidden="true" />

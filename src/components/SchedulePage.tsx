@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import {
   createScheduleEvent,
@@ -340,6 +340,7 @@ function EventForm({ mode, churchId, initialDate, event, isAdmin, eventTypeOptio
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [oneSaved, setOneSaved] = useState(false)
+  const [createdEventId, setCreatedEventId] = useState<string | null>(null)
   const [seriesId, setSeriesId] = useState<string | null>(null)
   const [failedDates, setFailedDates] = useState<DateFailure[]>([])
   const [createdDates, setCreatedDates] = useState<string[]>([])
@@ -380,8 +381,8 @@ function EventForm({ mode, churchId, initialDate, event, isAdmin, eventTypeOptio
     setBusy(true)
     setError('')
     try {
-      if (mode === 'edit' && event) await updateScheduleEvent(churchId, event, eventInput(eventDate, event.series_id))
-      else await createScheduleEvent(eventInput(eventDate, null))
+      if (mode === 'edit' && event) { await updateScheduleEvent(churchId, event, eventInput(eventDate, event.series_id)); setCreatedEventId(event.id) }
+      else setCreatedEventId(await createScheduleEvent(eventInput(eventDate, null)))
       setOneSaved(true)
       await onSaved()
     } catch (saveError) {
@@ -443,6 +444,7 @@ function EventForm({ mode, churchId, initialDate, event, isAdmin, eventTypeOptio
   return <div className="schedule-modal-backdrop" role="presentation">
     <aside ref={dialogRef} tabIndex={-1} className="event-editor" role="dialog" aria-modal="true" aria-labelledby="event-editor-heading">
       <div className="event-editor-heading"><div><p className="eyebrow">SCHEDULE</p><h2 id="event-editor-heading">{mode === 'edit' ? 'Edit event' : 'Create event'}</h2></div><button className="close-editor" type="button" aria-label="Close" onClick={onClose} disabled={busy}><StandardIcon name="close" /></button></div>
+      {oneSaved ? <EventSaveSuccess mode={mode} title={title} eventType={eventType} date={eventDate} startTime={startTime} count={seriesId ? createdDates.length : 1} eventId={createdEventId} onClose={onClose} onCreateAnother={onClose} /> : <>
       {mode === 'create' && structureLoading && <p className="structure-check-loading">Checking your church structure…</p>}
       {mode === 'create' && structureLoading && <p className="structure-check-loading">Checking your church structure…</p>}
       {mode === 'create' && !structureLoading && !hasSlots && <div className="no-event-slots"><p>This church has no roles in its structure yet. Add tagged roles before creating an event.</p><Link to="/structure">Go to Structure <DirectionalIcon /></Link></div>}
@@ -472,8 +474,19 @@ function EventForm({ mode, churchId, initialDate, event, isAdmin, eventTypeOptio
           <button className="cancel-button" type="button" onClick={onClose} disabled={busy}>{oneSaved || (seriesId !== null && failedDates.length === 0) ? 'Done' : 'Cancel'}</button>
         </div>
       </form>
+      </>}
     </aside>
   </div>
+}
+
+function EventSaveSuccess({ mode, title, eventType, date, startTime, count, eventId, onClose, onCreateAnother }: { mode: 'create' | 'edit'; title: string; eventType: string; date: string; startTime: string; count: number; eventId: string | null; onClose: () => void; onCreateAnother: () => void }) {
+  const primary = useRef<HTMLAnchorElement | HTMLButtonElement>(null)
+  useEffect(() => { primary.current?.focus() }, [])
+  return <section className="event-success-state" role="status" aria-live="polite" tabIndex={-1}>
+    <div className="event-success-icon"><StandardIcon name="check" /></div><h3>{mode === 'edit' ? 'Event updated' : 'Event created'}</h3>
+    <dl className="event-success-summary"><div><dt>Title</dt><dd>{title}</dd></div><div><dt>Type</dt><dd>{eventType}</dd></div><div><dt>Date</dt><dd>{date}</dd></div><div><dt>Time</dt><dd>{startTime || 'All day'}</dd></div>{count > 1 && <div><dt>Events created</dt><dd>{count}</dd></div>}</dl>
+    <div className="event-success-actions">{mode === 'edit' ? <button ref={primary as React.RefObject<HTMLButtonElement>} className="primary-button" type="button" onClick={onClose}>Close</button> : <><Link ref={primary as React.RefObject<HTMLAnchorElement>} className="primary-button" to={eventId ? `/schedule/event/${eventId}?month=${date.slice(0, 7)}` : '/schedule'}>Assign volunteers <DirectionalIcon /></Link><button className="secondary-button" type="button" onClick={onCreateAnother}>Create another</button><button className="ghost-button" type="button" onClick={onClose}>Close</button></>}</div>
+  </section>
 }
 
 function EventDetailsPanel({ event, slots, filledCount, isAdmin, churchId, busy, actionError, onClose, onEdit, onDelete, onDeleteSeries }: { event: ScheduleEvent; slots: EventSlot[]; filledCount: number; isAdmin: boolean; churchId: string; busy: boolean; actionError: string; onClose: () => void; onEdit: () => void; onDelete: () => void; onDeleteSeries: () => void }) {
