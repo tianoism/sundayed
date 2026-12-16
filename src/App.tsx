@@ -91,6 +91,7 @@ function AuthPage({ mode, enabled }: { mode: 'login' | 'signup'; enabled: boolea
   const navigate = useNavigate()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
   const [error, setError] = useState(() => {
     const message = window.sessionStorage.getItem('sundayed:auth-callback-error') ?? ''
     window.sessionStorage.removeItem('sundayed:auth-callback-error')
@@ -150,7 +151,7 @@ function AuthPage({ mode, enabled }: { mode: 'login' | 'signup'; enabled: boolea
         </div>
         <form className="auth-form" onSubmit={handleSubmit}>
           <FormField label="Email address" htmlFor={`${mode}-email`}><input id={`${mode}-email`} type="email" autoComplete="off" placeholder="you@example.com" value={email} onChange={(event) => setEmail(event.target.value)} required /></FormField>
-          <FormField label="Password" htmlFor={`${mode}-password`} hint={isSignup ? 'Use at least 8 characters.' : undefined}><input id={`${mode}-password`} type="password" autoComplete={isSignup ? 'new-password' : 'current-password'} placeholder={isSignup ? 'At least 8 characters' : 'Enter your password'} minLength={isSignup ? 8 : undefined} value={password} onChange={(event) => setPassword(event.target.value)} required /></FormField>
+          <FormField label="Password" htmlFor={`${mode}-password`} hint={isSignup ? 'Use at least 8 characters.' : undefined}><span className="password-control"><input id={`${mode}-password`} type={showPassword ? 'text' : 'password'} autoComplete={isSignup ? 'new-password' : 'current-password'} placeholder={isSignup ? 'At least 8 characters' : 'Enter your password'} minLength={isSignup ? 8 : undefined} value={password} onChange={(event) => setPassword(event.target.value)} required /><button type="button" className="password-toggle" aria-label={showPassword ? 'Hide password' : 'Show password'} onClick={() => setShowPassword((visible) => !visible)}><StandardIcon name="eye" /></button></span></FormField>
           {error && <p className="message error" role="alert">{error}</p>}
           {notice && <p className="message success" role="status">{notice}</p>}
           <Button className="primary-button" type="submit" disabled={!enabled || submitting}>

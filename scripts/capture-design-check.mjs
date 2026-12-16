@@ -3,7 +3,7 @@ import { chromium } from 'playwright'
 
 const output = '.audit/screenshots'
 const baseUrl = 'http://127.0.0.1:5173/sundayed/'
-const widths = [360, 1366]
+const widths = [360, 768, 1366, 1920]
 const modes = ['light', 'dark']
 const accents = ['forest', 'ocean']
 const densities = ['comfortable', 'compact']
