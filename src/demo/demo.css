@@ -1,0 +1,8 @@
+.demo-float { position: fixed; z-index: 1000; right: 12px; bottom: 12px; display: grid; justify-items: end; gap: 6px; font: 600 13px/1.35 'DM Sans Variable', sans-serif; }
+.demo-banner { display: inline-flex; min-height: 36px; align-items: center; gap: 10px; padding: 0 11px; border: 1px solid #b88745; border-radius: 999px; background: #fff7e9; color: #64431e; box-shadow: 0 4px 18px #17241925; cursor: pointer; }
+.demo-controls { display: grid; width: min(285px, calc(100vw - 24px)); gap: 6px; padding: 11px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); color: var(--ink); box-shadow: 0 8px 28px #17241930; }
+.demo-controls strong { padding: 3px 5px; }
+.demo-controls button { min-height: 40px; padding: 7px 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface-muted); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.demo-controls button:focus-visible, .demo-banner:focus-visible { outline: 3px solid #527f5b; outline-offset: 2px; }
+html[data-theme="dark"] .demo-banner { border-color: #ba945e; background: #3a3020; color: #ffe2ae; }
+@media (max-width: 430px) { .demo-float { right: 8px; bottom: 8px; } }

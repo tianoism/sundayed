@@ -17,6 +17,12 @@ import '@fontsource-variable/playfair-display/wght-italic.css'
 applyDisplayPreferences()
 
 async function start() {
+  let DemoPanel: React.ComponentType | null = null
+  if (import.meta.env.DEV && import.meta.env.VITE_DEMO === '1' && __SUNDAYED_DEMO__) {
+    const demo = await import('./demo/bootstrap')
+    demo.activateDemoMode()
+    DemoPanel = demo.DemoPanel
+  }
   // Consume Supabase callback parameters before HashRouter interprets the URL hash as a route.
   const url = new URL(window.location.href)
   const callback = parseAuthCallback(url.href)
@@ -38,7 +44,7 @@ async function start() {
   if (callback.hasAuthResult) history.replaceState(null, '', appHashUrl(callback.destination))
 
   ReactDOM.createRoot(document.getElementById('root')!).render(
-    <React.StrictMode><AppErrorBoundary><HashRouter><AuthProvider><App /></AuthProvider></HashRouter></AppErrorBoundary></React.StrictMode>,
+    <React.StrictMode><AppErrorBoundary><HashRouter><AuthProvider><App /></AuthProvider></HashRouter>{DemoPanel && <DemoPanel />}</AppErrorBoundary></React.StrictMode>,
   )
 }
 

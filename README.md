@@ -10,6 +10,10 @@ A small React, TypeScript, and Vite app with Supabase email/password sign-in. Gi
 
 The app includes sign-in, account creation, and a signed-in home screen. When email confirmation is enabled in Supabase, account creation tells the user to check their email.
 
+### Local UI demo
+
+Run `npm run dev:demo` to view seeded Admin, Head, onboarding, and signed-out screens without Supabase. Demo changes exist only in memory and reset when the page reloads. The demo adapter is development-only and is excluded from production builds.
+
 ## Deploy
 
 1. Push this project to a GitHub repository with a `main` branch.
