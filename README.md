@@ -10,6 +10,10 @@ A small React, TypeScript, and Vite app with Supabase email/password sign-in. Gi
 
 The app includes sign-in, account creation, and a signed-in home screen. When email confirmation is enabled in Supabase, account creation tells the user to check their email.
 
+### Display options
+
+Use **Display** before or after signing in to choose System, Light or Dark theme; a text size; one of six accent palettes; and Comfortable or Compact density. These preferences are saved only in this browser. Reset to default restores System, Standard, Forest and Comfortable.
+
 ### Local UI demo
 
 Run `npm run dev:demo` to view seeded Admin, Head, onboarding, and signed-out screens without Supabase. Demo changes exist only in memory and reset when the page reloads. The demo adapter is development-only and is excluded from production builds.

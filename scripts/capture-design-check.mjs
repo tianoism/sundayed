@@ -5,8 +5,9 @@ const output = '.audit/screenshots'
 const baseUrl = 'http://127.0.0.1:5173/sundayed/'
 const widths = [360, 768, 1366, 1920]
 const modes = ['light', 'dark']
-const accents = ['forest', 'ocean']
+const accents = ['forest', 'ocean', 'plum']
 const densities = ['comfortable', 'compact']
+const sizes = ['standard', 'extra-large']
 const states = [
   ['login', '#/login', 'signed-out'], ['signup', '#/signup', 'signed-out'],
   ['schedule', '#/schedule', 'admin'], ['display-menu', '#/schedule', 'display'],
@@ -18,15 +19,15 @@ const states = [
 await mkdir(output, { recursive: true })
 const browser = await chromium.launch({ headless: true })
 const failures = []
-for (const theme of modes) for (const accent of accents) for (const density of densities) for (const width of widths) {
+for (const theme of modes) for (const accent of accents) for (const density of densities) for (const size of sizes) for (const width of widths) {
   const context = await browser.newContext({ viewport: { width, height: 850 }, deviceScaleFactor: 1 })
   await context.addInitScript((prefs) => {
     if (location.origin === 'null') return
     localStorage.setItem('sundayed:display-theme', prefs.theme)
-    localStorage.setItem('sundayed:display-size', 'standard')
+    localStorage.setItem('sundayed:display-size', prefs.size)
     localStorage.setItem('sundayed:display-accent', prefs.accent)
     localStorage.setItem('sundayed:display-density', prefs.density)
-  }, { theme, accent, density })
+  }, { theme, accent, density, size })
   const page = await context.newPage()
   page.setDefaultTimeout(7000)
   page.on('pageerror', (error) => failures.push(`${theme}/${accent}/${density}/${width}: ${error.message}`))
@@ -39,7 +40,7 @@ for (const theme of modes) for (const accent of accents) for (const density of d
       await page.evaluate(() => window.scrollTo(0, 0))
       await page.waitForTimeout(80)
       if (mode === 'display') await page.getByRole('button', { name: 'Display' }).click()
-      const filename = `design-${name}-${theme}-${accent}-${density}-${width}.png`
+      const filename = `design-${name}-${theme}-${accent}-${density}-${size}-${width}.png`
       await page.screenshot({ path: `${output}/${filename}` })
     } catch (error) {
       failures.push(`${theme}/${accent}/${density}/${width}/${name}: ${error.message}`)
@@ -48,7 +49,7 @@ for (const theme of modes) for (const accent of accents) for (const density of d
   await context.close()
 }
 await browser.close()
-console.log(`Saved ${states.length * modes.length * accents.length * densities.length * widths.length} design-check screenshots under ${output}`)
+console.log(`Saved ${states.length * modes.length * accents.length * densities.length * sizes.length * widths.length} design-check screenshots under ${output}`)
 if (failures.length) { console.error(failures.join('\n')); process.exitCode = 1 }
 
 async function chooseMode(page, mode) {
