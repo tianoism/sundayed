@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import {
   createExampleStructure,
   createMinistryNode,
@@ -13,6 +13,7 @@ import {
 } from '../lib/api'
 import { errorMessage, useAuth } from '../lib/AuthContext'
 import type { ChurchTag, MinistryNode, StructureData } from '../lib/types'
+import { structureLevel } from '../lib/structureLevel'
 
 export default function StructurePage() {
   const { church, role } = useAuth()
@@ -222,14 +223,40 @@ function TreeNode({ node, depth, siblings, siblingIndex, nodes, childrenByParent
 }) {
   const children = childrenByParent.get(node.id) ?? []
   const isSlot = node.tag_id !== null
+  const level = structureLevel(node)
   const isExpanded = expanded.has(node.id)
   const [editing, setEditing] = useState(false)
   const [editName, setEditName] = useState(node.name)
   const [addingChild, setAddingChild] = useState<'branch' | 'role' | null>(null)
   const [addingSlots, setAddingSlots] = useState(false)
-  const [converting, setConverting] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const [openMenu, setOpenMenu] = useState<'add' | 'more' | null>(null)
+  const addButtonRef = useRef<HTMLButtonElement>(null)
+  const moreButtonRef = useRef<HTMLButtonElement>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
   const subtreeCount = countSubtree(node.id, nodes)
+
+  function closeMenu(returnFocus = false) {
+    const trigger = openMenu === 'add' ? addButtonRef.current : moreButtonRef.current
+    setOpenMenu(null)
+    if (returnFocus) requestAnimationFrame(() => trigger?.focus())
+  }
+
+  useEffect(() => {
+    if (!openMenu) return
+    function onPointerDown(event: PointerEvent) {
+      if (event.target instanceof Node && !menuRef.current?.contains(event.target) && !addButtonRef.current?.contains(event.target) && !moreButtonRef.current?.contains(event.target)) closeMenu()
+    }
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') { event.preventDefault(); closeMenu(true) }
+    }
+    document.addEventListener('pointerdown', onPointerDown)
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown)
+      document.removeEventListener('keydown', onKeyDown)
+    }
+  }, [openMenu])
 
   async function saveRename(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -239,33 +266,59 @@ function TreeNode({ node, depth, siblings, siblingIndex, nodes, childrenByParent
     if (saved) setEditing(false)
   }
 
+  function chooseAdd(kind: 'branch' | 'role' | 'several') {
+    closeMenu(true)
+    if (kind === 'several') { setAddingSlots((open) => !open); setAddingChild(null); return }
+    setAddingChild((open) => open === kind ? null : kind)
+    setAddingSlots(false)
+  }
+
+  function handleMenuKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
+    const items = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'))
+    if (items.length === 0) return
+    event.preventDefault()
+    const currentIndex = items.indexOf(document.activeElement as HTMLButtonElement)
+    const nextIndex = event.key === 'Home' ? 0
+      : event.key === 'End' ? items.length - 1
+      : event.key === 'ArrowDown' ? (currentIndex + 1) % items.length
+      : (currentIndex <= 0 ? items.length - 1 : currentIndex - 1)
+    items[nextIndex].focus()
+  }
+
   return <div className="tree-branch">
-    <div className={`tree-row ${isSlot ? 'tree-slot' : 'tree-group'}`} style={{ '--tree-depth': depth } as React.CSSProperties}>
-      <button type="button" className={`tree-expander ${children.length ? '' : 'tree-expander-empty'}`} aria-label={`${isExpanded ? 'Collapse' : 'Expand'} ${node.name}`} aria-expanded={children.length ? isExpanded : undefined} onClick={() => children.length && onToggle(node.id)} disabled={!children.length}>
-        {children.length ? (isExpanded ? '⌄' : '›') : <span />}
-      </button>
-      {editing && isAdmin ? <form className="tree-rename-form" onSubmit={(event) => void saveRename(event)}><input aria-label={`Rename ${node.name}`} value={editName} onChange={(event) => setEditName(event.target.value)} maxLength={100} required autoFocus /><button type="submit" aria-label="Save node name" disabled={busy}>✓</button><button type="button" aria-label="Cancel rename" onClick={() => { setEditing(false); setEditName(node.name) }}>×</button></form> : <><span className="tree-name">{node.name}</span>{depth === 0 && <span className="ministry-pill">MINISTRY</span>}</>}
-      {isSlot ? <><span className="slot-chip">{tags.find((tag) => tag.id === node.tag_id)?.name ?? 'Tag unavailable'}</span>{isAdmin && <select className="node-tag-select" aria-label={`Change ${node.name} tag`} value={node.tag_id ?? ''} disabled={busy} onChange={(event) => void onTagChange(node, event.target.value || null)}><option value="">Clear tag</option>{tags.map((tag) => <option key={tag.id} value={tag.id}>{tag.name}</option>)}</select>}</> : <span className="group-label">BRANCH</span>}
+    <div className={`tree-row ${isSlot ? 'tree-slot' : 'tree-group'}`} style={{ '--tree-indent': `${Math.min(depth, 4) * 12}px` } as React.CSSProperties}>
+      <div className="tree-main">
+        <button type="button" className={`tree-expander ${children.length ? '' : 'tree-expander-empty'}`} aria-label={`${isExpanded ? 'Collapse' : 'Expand'} ${node.name}`} aria-expanded={children.length ? isExpanded : undefined} onClick={() => children.length && onToggle(node.id)} disabled={!children.length}>
+          {children.length ? (isExpanded ? '⌄' : '›') : <span />}
+        </button>
+        {editing && isAdmin ? <form className="tree-rename-form" onSubmit={(event) => void saveRename(event)}><input aria-label={`Rename ${node.name}`} value={editName} onChange={(event) => setEditName(event.target.value)} maxLength={100} required autoFocus /><button type="submit" aria-label="Save node name" title="Save name" disabled={busy}>✓</button><button type="button" aria-label="Cancel rename" title="Cancel rename" onClick={() => { setEditing(false); setEditName(node.name) }}>×</button></form> : <span className="tree-name" title={node.name}>{node.name}</span>}
+        <span className={`structure-level-pill level-${level.toLowerCase()}`}>{level}</span>
+        {isSlot ? <select className="node-tag-select" aria-label={`Change ${node.name} tag`} title={`Tag: ${tags.find((tag) => tag.id === node.tag_id)?.name ?? 'Tag unavailable'}`} value={node.tag_id ?? ''} disabled={!isAdmin || busy} onChange={(event) => void onTagChange(node, event.target.value || null)}><option value="">{node.tag_id ? 'Clear tag' : 'Choose a tag'}</option>{tags.map((tag) => <option key={tag.id} value={tag.id}>{tag.name}</option>)}</select> : null}
+        {!isSlot && depth > 0 && children.length === 0 && isAdmin && tags.length > 0 && <select className="node-tag-select" aria-label={`Choose a tag to make ${node.name} a role`} title="Choose a tag to make this branch a role" value="" disabled={busy} onChange={(event) => { if (event.target.value) void onTagChange(node, event.target.value) }}><option value="">Choose a tag</option>{tags.map((tag) => <option key={tag.id} value={tag.id}>{tag.name}</option>)}</select>}
+      </div>
       {isAdmin && <div className="node-actions">
-        {!editing && <button type="button" title="Rename" aria-label={`Rename ${node.name}`} onClick={() => { setEditName(node.name); setEditing(true) }} disabled={busy}>✎</button>}
-        {!isSlot && <button type="button" title={depth === 0 ? 'Add branch' : 'Add sub-branch'} aria-label={`Add ${depth === 0 ? 'branch' : 'sub-branch'} under ${node.name}`} onClick={() => { setAddingChild((open) => open === 'branch' ? null : 'branch'); setAddingSlots(false) }} disabled={busy}>+ Add {depth === 0 ? 'branch' : 'sub-branch'}</button>}
-        {!isSlot && depth > 0 && <button type="button" title="Add role" aria-label={`Add role under ${node.name}`} onClick={() => { setAddingChild((open) => open === 'role' ? null : 'role'); setAddingSlots(false) }} disabled={busy}>+ Add role</button>}
-        {!isSlot && depth > 0 && <button type="button" title="Add several roles" aria-label={`Add several roles to ${node.name}`} onClick={() => { setAddingSlots((open) => !open); setAddingChild(null) }} disabled={busy}>Add several roles</button>}
-        {!isSlot && children.length === 0 && tags.length > 0 && <button type="button" title="Make this a role" aria-label={`Make ${node.name} a role`} onClick={() => setConverting((open) => !open)} disabled={busy}>◇</button>}
-        <button type="button" title="Move up" aria-label={`Move ${node.name} up`} onClick={() => void onMove(siblings[siblingIndex - 1], node)} disabled={busy || siblingIndex === 0}>↑</button>
-        <button type="button" title="Move down" aria-label={`Move ${node.name} down`} onClick={() => void onMove(node, siblings[siblingIndex + 1])} disabled={busy || siblingIndex === siblings.length - 1}>↓</button>
-        <button type="button" title="Delete" aria-label={`Delete ${node.name}`} onClick={() => { setConfirmDelete((open) => !open); setAddingChild(null); setAddingSlots(false) }} disabled={busy}>×</button>
+        {!isSlot && <div className="node-menu-wrap">
+          <button ref={addButtonRef} type="button" className="node-icon-button node-add-button" aria-label={`Add under ${node.name}`} aria-haspopup="menu" aria-expanded={openMenu === 'add'} title={depth === 0 ? 'Add branch' : 'Add role or sub-branch'} onClick={() => setOpenMenu((menu) => menu === 'add' ? null : 'add')} disabled={busy}>Add <span aria-hidden="true">⌄</span></button>
+          {openMenu === 'add' && <div className="node-action-menu" role="menu" ref={menuRef} onKeyDown={handleMenuKeyDown}>
+            {depth === 0 ? <button type="button" role="menuitem" onClick={() => chooseAdd('branch')}>Add branch</button> : <><button type="button" role="menuitem" onClick={() => chooseAdd('role')}>Add role</button><button type="button" role="menuitem" onClick={() => chooseAdd('branch')}>Add sub-branch</button><button type="button" role="menuitem" onClick={() => chooseAdd('several')}>Add several roles</button></>}
+          </div>}
+        </div>}
+        <button type="button" className="node-icon-button" title={siblingIndex === 0 ? 'Move up unavailable: first sibling' : 'Move up'} aria-label={`Move ${node.name} up`} onClick={() => void onMove(siblings[siblingIndex - 1], node)} disabled={busy || siblingIndex === 0}>↑</button>
+        <button type="button" className="node-icon-button" title={siblingIndex === siblings.length - 1 ? 'Move down unavailable: last sibling' : 'Move down'} aria-label={`Move ${node.name} down`} onClick={() => void onMove(node, siblings[siblingIndex + 1])} disabled={busy || siblingIndex === siblings.length - 1}>↓</button>
+        <div className="node-menu-wrap">
+          <button ref={moreButtonRef} type="button" className="node-icon-button" aria-label={`More actions for ${node.name}`} aria-haspopup="menu" aria-expanded={openMenu === 'more'} title="More actions" onClick={() => setOpenMenu((menu) => menu === 'more' ? null : 'more')} disabled={busy}>•••</button>
+          {openMenu === 'more' && <div className="node-action-menu node-more-menu" role="menu" ref={menuRef} onKeyDown={handleMenuKeyDown}><button type="button" role="menuitem" onClick={() => { closeMenu(); setEditName(node.name); setEditing(true) }}>Rename</button><button type="button" role="menuitem" onClick={() => { closeMenu(); setConfirmDelete((open) => !open); setAddingChild(null); setAddingSlots(false) }}>Delete</button></div>}
+        </div>
       </div>}
     </div>
 
-    {converting && isAdmin && <div className="tree-inline-form"><label htmlFor={`convert-${node.id}`}>Choose a tag to make this a role</label><select id={`convert-${node.id}`} defaultValue="" disabled={busy} onChange={(event) => { if (event.target.value) void onTagChange(node, event.target.value).then((saved) => { if (saved) setConverting(false) }) }}><option value="" disabled>Choose a tag…</option>{tags.map((tag) => <option key={tag.id} value={tag.id}>{tag.name}</option>)}</select><button className="cancel-button" type="button" onClick={() => setConverting(false)}>Cancel</button></div>}
     {addingChild && isAdmin && <AddChildForm node={node} childLabel={addingChild} tags={tags} disabled={busy} onCancel={() => setAddingChild(null)} onSubmit={onCreateChild} />}
     {addingSlots && isAdmin && <AddSlotsForm node={node} tags={tags} disabled={busy} onCancel={() => setAddingSlots(false)} onSubmit={onAddSlots} />}
     {confirmDelete && isAdmin && <div className="tree-confirm"><span>Delete <strong>{node.name}</strong> and everything under it? <strong>{subtreeCount} {subtreeCount === 1 ? 'node' : 'nodes'}</strong> will be deleted.</span><button type="button" className="danger-button" onClick={() => void onDelete(node).then((deleted) => { if (deleted) setConfirmDelete(false) })} disabled={busy}>Delete {subtreeCount}</button><button type="button" className="cancel-button" onClick={() => setConfirmDelete(false)} disabled={busy}>Cancel</button></div>}
     {children.length > 0 && isExpanded && <div className="tree-children">{children.map((child, index) => <TreeNode key={child.id} node={child} depth={depth + 1} siblings={children} siblingIndex={index} nodes={nodes} childrenByParent={childrenByParent} tags={tags} isAdmin={isAdmin} busy={busy} expanded={expanded} onToggle={onToggle} onRename={onRename} onTagChange={onTagChange} onCreateChild={onCreateChild} onAddSlots={onAddSlots} onDelete={onDelete} onMove={onMove} />)}</div>}
   </div>
 }
-
 function AddChildForm({ node, childLabel, tags, disabled, onCancel, onSubmit }: { node: MinistryNode; childLabel: string; tags: ChurchTag[]; disabled: boolean; onCancel: () => void; onSubmit: (parent: MinistryNode, name: string, tagId: string | null) => Promise<boolean> }) {
   const [name, setName] = useState('')
   const [tagId, setTagId] = useState('')
