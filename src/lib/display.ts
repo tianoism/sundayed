@@ -1,6 +1,6 @@
 export type DisplayTheme = 'system' | 'light' | 'dark'
 export type DisplaySize = 'standard' | 'large' | 'extra-large'
-export type AccentPalette = 'forest' | 'ocean' | 'plum' | 'rose' | 'amber' | 'slate'
+export type AccentPalette = 'forest' | 'ocean' | 'indigo' | 'mulberry' | 'clay' | 'graphite'
 export type DisplayDensity = 'comfortable' | 'compact'
 
 export type DisplayPreferences = {
@@ -21,7 +21,7 @@ const defaults: DisplayPreferences = { theme: 'system', size: 'standard', accent
 const choices = {
   theme: ['system', 'light', 'dark'],
   size: ['standard', 'large', 'extra-large'],
-  accent: ['forest', 'ocean', 'plum', 'rose', 'amber', 'slate'],
+  accent: ['forest', 'ocean', 'indigo', 'mulberry', 'clay', 'graphite'],
   density: ['comfortable', 'compact'],
 } as const
 
@@ -38,6 +38,10 @@ export function displayPreferences(): DisplayPreferences {
 
 function readChoice<Key extends keyof DisplayPreferences>(key: Key): DisplayPreferences[Key] {
   const saved = localStorage.getItem(keys[key])
+  if (key === 'accent') {
+    const legacy: Record<string, AccentPalette> = { plum: 'mulberry', rose: 'mulberry', amber: 'clay', slate: 'graphite' }
+    if (saved && saved in legacy) return legacy[saved] as DisplayPreferences[Key]
+  }
   return choices[key].includes(saved as never) ? saved as DisplayPreferences[Key] : defaults[key]
 }
 

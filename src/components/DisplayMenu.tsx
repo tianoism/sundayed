@@ -3,8 +3,8 @@ import { displayPreferences, resetDisplayPreferences, saveDisplayPreferences, ty
 import { Button, FormField, Select, StandardIcon } from './ui'
 
 const accents: { id: AccentPalette; label: string }[] = [
-  { id: 'forest', label: 'Forest' }, { id: 'ocean', label: 'Ocean' }, { id: 'plum', label: 'Plum' },
-  { id: 'rose', label: 'Rose' }, { id: 'amber', label: 'Amber' }, { id: 'slate', label: 'Slate' },
+  { id: 'forest', label: 'Forest' }, { id: 'ocean', label: 'Ocean' }, { id: 'indigo', label: 'Indigo' },
+  { id: 'mulberry', label: 'Mulberry' }, { id: 'clay', label: 'Clay' }, { id: 'graphite', label: 'Graphite' },
 ]
 
 export default function DisplayMenu() {

@@ -195,3 +195,25 @@ html[data-theme="dark"] .volunteer-tag-chip { border-color: var(--color-border);
   .tree-row { grid-template-columns:minmax(0,1fr); }
   .node-actions { justify-content:flex-start; }
 }
+
+/* Scoped deployment polish requested from the visual review. */
+html[data-theme="dark"] .count-label, html[data-theme="dark"] .you-label, html[data-theme="dark"] .member-avatar,
+html[data-theme="dark"] .scope-badge, html[data-theme="dark"] .member-role, html[data-theme="dark"] .leader-role-fixed,
+html[data-theme="dark"] .member-actions button { border-color:var(--color-border); background:var(--color-surface-raised); color:var(--color-text); }
+html[data-theme="dark"] .scope-tree-row, html[data-theme="dark"] .scope-checklist-node { border-color:var(--color-border); background:var(--color-surface); color:var(--color-text); }
+.member-row { grid-template-columns:minmax(14rem,1.2fr) minmax(12rem,1fr) auto; align-items:center; }
+.member-identity { display:flex; align-items:center; gap:var(--space-3); min-width:0; }
+.member-ministries { min-width:0; }
+.member-actions { display:flex; align-items:center; justify-content:flex-end; gap:var(--space-2); white-space:nowrap; }
+.member-actions button { min-height:var(--control-height); padding-inline:var(--space-3); }
+@media(max-width:760px) { .member-row { grid-template-columns:minmax(0,1fr); } .member-actions { justify-content:flex-start; } }
+.event-form-success + .event-editor-fields ~ .cancel-button, .event-editor-footer .cancel-button { min-height:var(--control-height); padding:0 var(--space-4); border:0; border-radius:var(--radius-md); background:var(--color-accent); color:var(--color-accent-contrast); }
+.event-form-success ~ .cancel-button:hover { background:var(--color-accent-hover); }
+.schedule-image-page-heading { align-items:flex-start; }
+.schedule-image-page-heading > div:first-child { flex:1 1 auto; min-width:0; }
+.schedule-image-page-heading h1 { white-space:nowrap; }
+.schedule-image-page-heading > a { flex:0 0 auto; width:auto; align-self:flex-start; }
+.password-toggle { display:grid; place-items:center; }
+.password-toggle svg { transition:transform 140ms ease, opacity 140ms ease; }
+.password-toggle:active svg { transform:scale(.86); opacity:.72; }
+@media(prefers-reduced-motion:reduce) { *,*::before,*::after { scroll-behavior:auto!important; animation-duration:.01ms!important; transition-duration:.01ms!important; } }

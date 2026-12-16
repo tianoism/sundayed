@@ -94,31 +94,34 @@
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --color-background: #151d18;
-  --color-surface: #202a24;
-  --color-surface-raised: #29362e;
-  --color-text: #f0f5f0;
-  --color-text-muted: #c4d0c7;
-  --color-border: #78867d;
-  --color-border-strong: #92a096;
-  --color-accent: #36724f;
-  --color-accent-hover: #43865f;
-  --color-accent-contrast: #ffffff;
-  --color-accent-soft: #273e30;
-  --color-success: #93d6a4;
-  --color-success-soft: #20392a;
-  --color-warning: #f0cb76;
-  --color-warning-soft: #3c321d;
-  --color-danger: #ffaaa0;
-  --color-danger-soft: #442725;
-  --color-focus: #91d3a3;
-  --color-overlay: rgb(0 0 0 / 64%);
-  --color-field: #26322b;
-  --color-field-text: #f0f5f0;
+  --color-background: #111113;
+  --color-surface: #18181b;
+  --color-surface-raised: #222226;
+  --color-text: #f4f4f5;
+  --color-text-muted: #a1a1aa;
+  --color-border: #3f3f46;
+  --color-border-strong: #71717a;
+  --color-accent: #6b8b74;
+  --color-accent-hover: #7d9a85;
+  --color-accent-contrast: #111113;
+  --color-accent-soft: #292c2a;
+  --color-success: #86c99b;
+  --color-success-soft: #202c24;
+  --color-warning: #e8c779;
+  --color-warning-soft: #302a1d;
+  --color-danger: #f0a29b;
+  --color-danger-soft: #352322;
+  --color-focus: #b2d5bb;
+  --color-overlay: rgb(0 0 0 / 68%);
+  --color-field: #202024;
+  --color-field-text: #f4f4f5;
   --shadow-sm: 0 1px 3px rgb(0 0 0 / 18%);
   --shadow-md: 0 8px 24px rgb(0 0 0 / 25%);
   --shadow-lg: 0 20px 48px rgb(0 0 0 / 35%);
 }
+:root { --selection-background: #e2dfd7; --selection-text: #18181b; }
+:root[data-theme="dark"] { --selection-background: #3f3f46; --selection-text: #fafafa; }
+::selection, ::-moz-selection { background: var(--selection-background); color: var(--selection-text); }
 :root[data-theme="dark"][data-accent="ocean"] { --color-accent: #287bb0; --color-accent-hover: #358bc0; --color-accent-soft: #203c4d; --color-focus: #8bc9ef; }
 :root[data-theme="dark"][data-accent="plum"] { --color-accent: #8956a2; --color-accent-hover: #9a68b2; --color-accent-soft: #3b2d44; --color-focus: #d7a9ee; }
 :root[data-theme="dark"][data-accent="rose"] { --color-accent: #a23e59; --color-accent-hover: #b54d68; --color-accent-soft: #452832; --color-focus: #f09ab0; }
