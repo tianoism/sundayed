@@ -1,8 +1,8 @@
 export type PaletteId = 'forest' | 'ocean' | 'indigo' | 'mulberry' | 'clay' | 'graphite'
 type Pair = { accent: string; hover: string; contrast: string; soft: string; accentText: string; focus: string }
 type ThemePalette = Pair & { surface: string; text: string; muted: string; border: string }
-const lightBase = { surface: '#ffffff', text: '#25372e', muted: '#536258', border: '#8a958d' }
-const darkBase = { surface: 'oklch(18% .005 260)', text: '#ededee', muted: '#b4b4b8', border: '#66666b' }
+const lightBase = { surface: '#ffffff', text: '#25372e', muted: '#536258', border: '#77837a' }
+const darkBase = { surface: 'oklch(18% .005 260)', text: '#ededee', muted: '#b4b4b8', border: '#7c7c82' }
 const palettes: Record<PaletteId, { light: Pair; dark: Pair }> = {
   forest: { light: { accent: '#254e3b', hover: '#1c3e2e', contrast: '#ffffff', soft: '#e8f0e8', accentText: '#254e3b', focus: '#254e3b' }, dark: { accent: 'oklch(76% .08 150)', hover: 'oklch(82% .075 150)', contrast: '#171817', soft: 'rgb(255 255 255 / 10%)', accentText: '#d7e8d9', focus: 'oklch(78% .07 150)' } },
   ocean: { light: { accent: 'oklch(42% .08 205)', hover: 'oklch(36% .075 205)', contrast: '#fff', soft: 'oklch(95% .018 205)', accentText: 'oklch(37% .07 205)', focus: 'oklch(42% .08 205)' }, dark: { accent: 'oklch(76% .08 205)', hover: 'oklch(82% .075 205)', contrast: '#171817', soft: 'rgb(255 255 255 / 10%)', accentText: 'oklch(76% .08 205)', focus: 'oklch(78% .07 205)' } },

@@ -238,7 +238,7 @@ html[data-theme="dark"] .scope-tree-row, html[data-theme="dark"] .scope-checklis
 .ministry-checklist { max-height:22.5rem; overflow:auto; scrollbar-color:var(--color-border-strong) var(--color-surface); }
 .schedule-heading-actions { flex-wrap:nowrap; align-items:center; }
 .schedule-heading-actions > a, .schedule-heading-actions > button { width:auto; min-height:var(--control-height); flex:0 0 auto; }
-.today-button, .image-today-button { background:var(--color-surface-raised)!important; color:var(--color-text)!important; border-color:var(--color-border)!important; }
+.today-button, .image-today-button { background:var(--color-surface-raised); color:var(--color-text); border-color:var(--color-border); }
 .schedule-image-page-heading { display:block; }
 .schedule-image-page-heading .back-to-schedule, .assignment-back { display:inline-flex; width:auto; min-height:2.25rem; margin-bottom:var(--space-2); padding:0 var(--space-2); border:0; background:transparent; color:var(--color-text-muted); text-decoration:none; }
 .image-month-controls, .image-view-controls { display:flex; flex-wrap:nowrap; align-items:center; gap:var(--space-2); }
@@ -264,3 +264,65 @@ html[data-theme="dark"] .scope-tree-row, html[data-theme="dark"] .scope-checklis
 @media(max-width:900px) { .member-row { grid-template-columns:minmax(0,1fr); } .member-scope-empty, .member-actions > span { display:none; } .schedule-heading-actions,.image-month-controls,.image-view-controls,.image-preview-actions { flex-wrap:wrap; } }
 .event-success-actions .primary-button { color:var(--color-accent-contrast); }
 .event-success-actions .ghost-button { background:transparent; border:1px solid var(--color-border); color:var(--color-text); }
+
+/* Keep each interactive state as a readable foreground/background token pair. */
+.secondary-button:hover:not(:disabled), .logout-button:hover:not(:disabled), .cancel-button:hover:not(:disabled), .ghost-button:hover:not(:disabled),
+.ui-button-secondary:hover:not(:disabled), .ui-button-ghost:hover:not(:disabled), .ui-icon-button:hover:not(:disabled), .password-toggle:hover,
+.node-actions button:hover:not(:disabled), .tree-rename-form button:hover:not(:disabled), .tag-actions button:hover:not(:disabled),
+.close-editor:hover:not(:disabled), .calendar-navigation button:hover:not(:disabled), .image-month-controls button:hover:not(:disabled),
+.row-actions button:hover:not(:disabled), .volunteer-card-actions button:hover:not(:disabled), .member-actions button:hover:not(:disabled),
+.event-more-menu button:hover, .node-action-menu button:hover, .ui-menu-list > *:hover, .event-role-link:hover, .back-to-schedule:hover, .assignment-back:hover {
+  background:var(--color-surface-hover); color:var(--color-text); border-color:var(--color-border-strong);
+}
+.primary-button:hover:not(:disabled), .invite-button:hover:not(:disabled), .event-assign-link:hover:not(:disabled), .ui-button-primary:hover:not(:disabled) { background:var(--color-accent-hover); color:var(--color-accent-contrast); }
+.danger-button:hover:not(:disabled), .row-delete:hover:not(:disabled), .ui-button-danger:hover:not(:disabled) { background:var(--color-danger-soft); color:var(--color-danger); border-color:var(--color-danger); }
+button:active:not(:disabled), .ui-button:active:not(:disabled), .ui-icon-button:active:not(:disabled) { color:var(--color-text); }
+.primary-button:active:not(:disabled), .event-assign-link:active:not(:disabled), .ui-button-primary:active:not(:disabled) { background:var(--color-accent-hover); color:var(--color-accent-contrast); }
+.danger-button:active:not(:disabled), .ui-button-danger:active:not(:disabled) { background:var(--color-danger-soft); color:var(--color-danger); }
+button:disabled, .primary-button:disabled, .secondary-button:disabled, .danger-button:disabled, .ghost-button:disabled, .ui-button:disabled, .ui-icon-button:disabled { opacity:1; cursor:not-allowed; background:var(--color-surface-raised); color:var(--color-text-muted); border-color:var(--color-border); }
+.primary-button:disabled, .event-assign-link:disabled, .ui-button-primary:disabled { background:var(--color-surface-raised); color:var(--color-text-muted); border-color:var(--color-border); }
+.danger-button:disabled, .ui-button-danger:disabled { background:var(--color-surface-raised); color:var(--color-text-muted); border-color:var(--color-border); }
+.nav-link:hover:not(.nav-active) { background:var(--color-surface-hover); color:var(--color-text); }
+.event-more-menu [role="menuitem"]:focus-visible, .node-action-menu button:focus-visible { background:var(--color-surface-hover); color:var(--color-text); }
+.password-control { height:48px; }
+.password-control input { height:48px; margin:0; padding-right:52px; box-sizing:border-box; }
+.password-toggle { top:50%; right:4px; width:40px; height:40px; min-width:40px; min-height:40px; padding:0; box-sizing:border-box; }
+.display-popover { width:min(28rem, calc(100vw - 1.5rem)); }
+.display-accent-swatches { grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--space-3); }
+.display-accent-option { display:grid; grid-template-columns:2rem minmax(0,1fr); justify-content:start; justify-items:start; gap:var(--space-2); min-width:0; min-height:3rem; padding:var(--space-1); border:0; border-radius:0; background:transparent; color:var(--color-text); }
+.display-accent-option:has(input:checked) { border:0; background:transparent; }
+.display-accent-option > span:last-child { min-width:0; overflow-wrap:anywhere; }
+.display-accent-option:has(input:checked) > span:last-child { font-weight:700; }
+.display-accent-dot { width:1.75rem; height:1.75rem; border:2px solid transparent; box-sizing:content-box; background:var(--color-accent); color:var(--color-accent-contrast); }
+.display-accent-option:has(input:checked) .display-accent-dot { outline:2px solid var(--color-border-strong); outline-offset:2px; }
+.display-accent-option:has(input:focus-visible) { outline:none; }
+.display-accent-option:has(input:focus-visible) .display-accent-dot { outline:3px solid var(--color-focus); outline-offset:3px; }
+.palette-forest .display-accent-dot { background:var(--palette-forest); }
+.palette-ocean .display-accent-dot { background:var(--palette-ocean); }
+.palette-indigo .display-accent-dot { background:var(--palette-indigo); }
+.palette-mulberry .display-accent-dot { background:var(--palette-mulberry); }
+.palette-clay .display-accent-dot { background:var(--palette-clay); }
+.palette-graphite .display-accent-dot { background:var(--palette-graphite); }
+@media(max-width:760px) { .display-accent-swatches { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+
+/* Keep paired foreground/background values consistent for hover and pressed controls. */
+.calendar-day:hover, .sunday-day:hover, .selected-event-card:hover, .tree-row:hover,
+.scope-checklist-node:hover, .checklist-node:hover, .form-tag-option:hover, .event-type-option:hover,
+.event-type-option.active, .more-events:hover, .small-action:hover:not(:disabled), .tag-actions button:hover:not(:disabled),
+.tree-expander:hover:not(:disabled), .scope-expand:hover:not(:disabled), .node-action-menu button:focus-visible,
+.event-more-menu [role="menuitem"]:focus-visible {
+  background:var(--color-surface-hover); color:var(--color-text);
+}
+button:active:not(:disabled), .ui-button:active:not(:disabled), .ui-icon-button:active:not(:disabled),
+.event-type-option:active, .event-more-menu [role="menuitem"]:active, .node-action-menu button:active {
+  background:var(--color-surface-hover); color:var(--color-text); border-color:var(--color-border-strong);
+}
+.primary-button:active:not(:disabled), .invite-button:active:not(:disabled), .event-assign-link:active:not(:disabled), .ui-button-primary:active:not(:disabled) {
+  background:var(--color-accent-hover); color:var(--color-accent-contrast); border-color:var(--color-accent-hover);
+}
+.danger-button:active:not(:disabled), .row-delete:active:not(:disabled), .ui-button-danger:active:not(:disabled) {
+  background:var(--color-danger-soft); color:var(--color-danger); border-color:var(--color-danger);
+}
+.ui-menu-list > *:focus-visible, .event-more-menu [role="menuitem"]:focus-visible, .node-action-menu button:focus-visible {
+  background:var(--color-surface-hover); color:var(--color-text);
+}

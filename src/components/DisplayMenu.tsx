@@ -52,10 +52,10 @@ export default function DisplayMenu() {
           <option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option>
         </Select>
       </FormField>
-      <fieldset className="display-accent-field"><legend>Accent color</legend><div className="display-accent-swatches">
+      <fieldset className="display-accent-field" role="radiogroup" aria-label="Accent color"><legend>Accent color</legend><div className="display-accent-swatches">
         {accents.map((accent) => <label key={accent.id} className={`display-accent-option palette-${accent.id}`} title={accent.label}>
           <input type="radio" name={`${panelId}-accent`} value={accent.id} checked={settings.accent === accent.id} onChange={() => change('accent', accent.id)} />
-          <span className="display-accent-dot" aria-hidden="true">{settings.accent === accent.id && <StandardIcon name="check" size={14} />}</span>
+          <span className="display-accent-dot" aria-hidden="true">{settings.accent === accent.id && <StandardIcon name="check" size={16} />}</span>
           <span>{accent.label}</span>
         </label>)}
       </div></fieldset>

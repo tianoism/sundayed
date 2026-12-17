@@ -4,9 +4,10 @@
   --color-background: #f4f6f2;
   --color-surface: #ffffff;
   --color-surface-raised: #f8faf7;
+  --color-surface-hover: #e9ede8;
   --color-text: #25372e;
   --color-text-muted: #536258;
-  --color-border: #8a958d;
+  --color-border: #77837a;
   --color-border-strong: #637166;
   --color-accent: #254e3b;
   --color-accent-hover: #1c3e2e;
@@ -31,6 +32,10 @@
   --color-image-accent-text: #ffffff;
   --palette-forest: #254e3b;
   --palette-ocean: #075d87;
+  --palette-indigo: oklch(42% .08 275);
+  --palette-mulberry: oklch(42% .08 350);
+  --palette-clay: oklch(42% .08 38);
+  --palette-graphite: oklch(42% .035 250);
   --palette-plum: #6f3b82;
   --palette-rose: #9e344c;
   --palette-amber: #8c5700;
@@ -99,10 +104,11 @@
   --color-background: oklch(14% .005 260);
   --color-surface: oklch(18% .005 260);
   --color-surface-raised: oklch(22% .005 260);
+  --color-surface-hover: oklch(26% .005 260);
   --color-surface-sunken: oklch(12% .005 260);
   --color-text: #f4f4f5;
   --color-text-muted: #a1a1aa;
-  --color-border: #3f3f46;
+  --color-border: #7c7c82;
   --color-border-strong: #71717a;
   --color-accent: #6b8b74;
   --color-accent-hover: #7d9a85;
@@ -119,6 +125,12 @@
   --color-overlay: rgb(0 0 0 / 68%);
   --color-field: var(--color-surface-sunken);
   --color-field-text: #f4f4f5;
+  --palette-forest: oklch(76% .08 150);
+  --palette-ocean: oklch(76% .08 205);
+  --palette-indigo: oklch(76% .08 275);
+  --palette-mulberry: oklch(76% .08 350);
+  --palette-clay: oklch(76% .08 38);
+  --palette-graphite: oklch(76% .035 250);
   --shadow-sm: 0 1px 3px rgb(0 0 0 / 18%);
   --shadow-md: 0 8px 24px rgb(0 0 0 / 25%);
   --shadow-lg: 0 20px 48px rgb(0 0 0 / 35%);
