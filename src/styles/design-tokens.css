@@ -101,27 +101,35 @@
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --color-background: oklch(14% .005 260);
-  --color-surface: oklch(18% .005 260);
-  --color-surface-raised: oklch(22% .005 260);
-  --color-surface-hover: oklch(26% .005 260);
-  --color-surface-sunken: oklch(12% .005 260);
+  /* Neutral dark gray backgrounds (walang green tint) */
+  --color-background: #121214;
+  --color-surface: #18181b;
+  --color-surface-raised: #222226;
+  --color-surface-hover: #2c2c32;
+  --color-surface-sunken: #141417;
+
+  /* Mas malinaw at mataas na contrast na text */
   --color-text: #f4f4f5;
-  --color-text-muted: #a1a1aa;
-  --color-border: #7c7c82;
-  --color-border-strong: #71717a;
-  --color-accent: #6b8b74;
-  --color-accent-hover: #7d9a85;
-  --color-accent-contrast: #111113;
-  --color-accent-soft: rgb(255 255 255 / 10%);
-  --color-accent-text: #d7e8d9;
+  --color-text-muted: #c4c4cc;
+
+  /* Mas soft pero klarong borders */
+  --color-border: #3f3f46;
+  --color-border-strong: #52525b;
+
+  /* Neutral gray accents (para mawala ang dark green) */
+  --color-accent: #d4d4d8;
+  --color-accent-hover: #e4e4e7;
+  --color-accent-contrast: #121214;
+  --color-accent-soft: rgb(255 255 255 / 12%);
+  --color-accent-text: #f4f4f5;
+
   --color-success: #86c99b;
-  --color-success-soft: #202c24;
+  --color-success-soft: #1f2923;
   --color-warning: #e8c779;
-  --color-warning-soft: #302a1d;
+  --color-warning-soft: #2e291c;
   --color-danger: #f0a29b;
-  --color-danger-soft: #352322;
-  --color-focus: #b2d5bb;
+  --color-danger-soft: #332221;
+  --color-focus: #a1a1aa;
   --color-overlay: rgb(0 0 0 / 68%);
   --color-field: var(--color-surface-sunken);
   --color-field-text: #f4f4f5;
@@ -131,12 +139,12 @@
   --palette-mulberry: oklch(76% .08 350);
   --palette-clay: oklch(76% .08 38);
   --palette-graphite: oklch(76% .035 250);
-  --shadow-sm: 0 1px 3px rgb(0 0 0 / 18%);
-  --shadow-md: 0 8px 24px rgb(0 0 0 / 25%);
-  --shadow-lg: 0 20px 48px rgb(0 0 0 / 35%);
+  --shadow-sm: 0 1px 3px rgb(0 0 0 / 24%);
+  --shadow-md: 0 8px 24px rgb(0 0 0 / 32%);
+  --shadow-lg: 0 20px 48px rgb(0 0 0 / 42%);
 }
 :root { --selection-background: #EFDCA8; --selection-text: #302716; --color-accent-text: var(--color-text); accent-color: var(--color-accent); caret-color: var(--color-accent); }
-:root[data-theme="dark"] { --selection-background: #6B5A2E; --selection-text: #fff9e8; --color-accent-text: #d7e8d9; }
+:root[data-theme="dark"] { --selection-background: #52525b; --selection-text: #ffffff; --color-accent-text: #f4f4f5; }
 ::selection, ::-moz-selection { background: var(--selection-background); color: var(--selection-text); }
 :root[data-theme="dark"][data-accent] { --color-accent-contrast: #171817; }
 :root[data-theme="dark"][data-accent="forest"] { --color-accent: oklch(76% .08 150); --color-accent-hover: oklch(82% .075 150); --color-focus: oklch(78% .07 150); }
