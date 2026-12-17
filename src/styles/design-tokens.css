@@ -110,7 +110,7 @@
 
   /* Mas malinaw at mataas na contrast na text */
   --color-text: #f4f4f5;
-  --color-text-muted: #c4c4cc;
+  --color-text-muted: #c8c8d0;
 
   /* Mas soft pero klarong borders */
   --color-border: #3f3f46;
@@ -692,4 +692,50 @@
   --legacy-size-p8125-rem: .8125rem;
   --legacy-size-p875-rem: .875rem;
   --legacy-size-p9375-rem: .9375rem;
-}\n
+}
+
+/* === Override legacy dark-green colors in dark mode === */
+:root[data-theme="dark"] {
+  --color-background: #121214;
+  --color-surface: #18181b;
+  --color-surface-raised: #222226;
+  --color-surface-hover: #2c2c32;
+  --color-surface-sunken: #141417;
+  --color-text: #f4f4f5;
+  --color-text-muted: #c8c8d0;
+  --color-border: #3f3f46;
+  --color-border-strong: #52525b;
+
+  /* Palitan ang pinaka-karaniwang dark green legacy tokens ng neutral gray */
+  --legacy-color-131a16: #121214;
+  --legacy-color-1c3e2e: #27272a;
+  --legacy-color-1d2721: #18181b;
+  --legacy-color-222f27: #1f1f23;
+  --legacy-color-22382b: #222226;
+  --legacy-color-25372e: #f4f4f5;
+  --legacy-color-25382a: #222226;
+  --legacy-color-254e31: #27272a;
+  --legacy-color-254e3b: #3f3f46;
+  --legacy-color-26372b: #1f1f23;
+  --legacy-color-294837: #27272a;
+  --legacy-color-2c4c38: #2c2c32;
+  --legacy-color-304b36: #2c2c32;
+  --legacy-color-31463a: #2c2c32;
+  --legacy-color-344a3b: #323238;
+  --legacy-color-344b3c: #323238;
+  --legacy-color-35483b: #323238;
+  --legacy-color-354b3c: #323238;
+  --legacy-color-3b4a40: #3f3f46;
+  --legacy-color-536156: #b8b8c2;
+  --legacy-color-536357: #b8b8c2;
+  --legacy-color-536757: #b8b8c2;
+  --legacy-color-637366: #c4c4cc;
+  --legacy-color-77837a: #a1a1aa;
+}
+
+/* Siguraduhing malinaw ang input placeholders sa dark mode */
+:root[data-theme="dark"] input::placeholder,
+:root[data-theme="dark"] textarea::placeholder {
+  color: #a1a1aa;
+  opacity: 1;
+}
