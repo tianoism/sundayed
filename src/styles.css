@@ -1,4 +1,3 @@
-
 :root {
   font-family: 'DM Sans Variable', sans-serif;
   color: var(--legacy-color-25372e);
@@ -846,7 +845,7 @@ button:disabled { cursor: not-allowed; opacity: .56; }
 .tag-shortcut-error { margin: 0; }
 .editor-footer { display: flex; gap: var(--legacy-size-8-px); margin-top: auto; padding-top: var(--legacy-size-18-px); }
 .editor-footer .primary-button { width: auto; min-height: var(--legacy-size-39-px); margin: 0; padding: 0 var(--legacy-size-13-px); font-size: max(var(--legacy-size-p9375-rem), var(--legacy-size-0p625-rem)); }
-.delete-volunteer-panel { width: min(var(--legacy-size-460-px), calc(100% - var(--legacy-size-28-px))); align-self: center; margin: auto; padding: var(--legacy-size-23-px); border: var(--legacy-size-1-px) solid var(--legacy-color-e5e9e2); border-radius: var(--legacy-size-8-px); background: var(--legacy-color-fff); box-shadow: 0 var(--legacy-size-18-px) var(--legacy-size-60-px) var(--legacy-color-17241933); }
+.delete-volunteer-panel { width: min(var(--legacy-size-460-px), calc(100% - var(--legacy-size-28-px))); align-self: center; margin: auto; padding: var(--legacy-size-23-px); border: var(--legacy-size-1-px) solid var(--legacy-color-e5e9e2); border-radius: var(--legacy-size-8-px); background: var(--legacy-color-fff); box-shadow: var(--legacy-size-18-px) var(--legacy-size-60-px) var(--legacy-color-17241933); }
 .delete-volunteer-panel .editor-top h2 { font-size: var(--legacy-size-1p375-rem); }
 .delete-volunteer-panel > p { margin: var(--legacy-size-16-px) 0 0; color: var(--legacy-color-6b766d); font-size: max(var(--legacy-size-p9375-rem), var(--legacy-size-0p6875-rem)); line-height: 1.65; }
 .delete-volunteer-panel > p strong { color: var(--legacy-color-4b5e50); }
@@ -1160,3 +1159,71 @@ html[data-theme="dark"] .scope-ministry { border-color: var(--legacy-color-81724
 html[data-theme="dark"] .scope-branch { border-color: var(--legacy-color-586b5b); background: var(--legacy-color-26372b); color: var(--legacy-color-d4e6d6); }
 html[data-theme="dark"] .scope-direct-roles { color: var(--legacy-color-f0d697); }
 html[data-theme="dark"] .scope-required-note { color: var(--legacy-color-ffb0a7); }
+
+/* Search bar fix: keep the outer wrapper as the single visible box. */
+.volunteer-filters select,
+.volunteer-search {
+  height: auto;
+  min-height: var(--legacy-size-2p75-rem);
+}
+
+.volunteer-search,
+.tag-search {
+  background: var(--surface-muted);
+  border-color: var(--line);
+}
+
+.volunteer-search:focus-within,
+.tag-search:focus-within {
+  border-color: var(--forest);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--forest) 35%, transparent);
+}
+
+html[data-theme="dark"] .volunteer-search input,
+html[data-theme="dark"] .tag-search input,
+.volunteer-search input,
+.tag-search input {
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--ink);
+  box-shadow: none;
+}
+
+html[data-theme="dark"] .volunteer-search input::placeholder,
+html[data-theme="dark"] .tag-search input::placeholder {
+  color: var(--muted);
+}
+
+.volunteer-search input:focus-visible,
+.tag-search input:focus-visible {
+  outline: none;
+}
+
+/* Dark-mode fixes for Refresh button and volunteer table text */
+html[data-theme="dark"] .refresh-volunteers {
+  background: var(--surface-muted);
+  color: var(--ink);
+  border-color: var(--line);
+}
+
+html[data-theme="dark"] .volunteer-table .volunteer-name-cell {
+  color: var(--ink);
+}
+
+html[data-theme="dark"] .volunteer-active {
+  color: #a9d9b3;
+}
+
+html[data-theme="dark"] .row-actions button:not(.row-delete) {
+  color: var(--text);
+}
+
+html[data-theme="dark"] .row-actions .row-delete {
+  color: #ffb0a7;
+}
