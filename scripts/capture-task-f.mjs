@@ -1,0 +1,15 @@
+import { mkdir } from 'node:fs/promises'
+import { chromium } from 'playwright'
+const out='.audit/task-f'; await mkdir(out,{recursive:true});const browser=await chromium.launch({headless:true});let shots=0
+async function pageFor(theme,width=1366){const ctx=await browser.newContext({viewport:{width,height:900},acceptDownloads:true});await ctx.addInitScript(t=>{localStorage.setItem('sundayed:display-theme',t);localStorage.setItem('sundayed:display-size','standard');localStorage.setItem('sundayed:display-accent','forest');localStorage.setItem('sundayed:display-density','comfortable')},theme);const page=await ctx.newPage();await page.goto('http://127.0.0.1:5173/sundayed/#/schedule');await page.getByRole('button',{name:/DEMO DATA/}).waitFor();const demo=page.getByRole('button',{name:/DEMO DATA/});await demo.click();await page.getByRole('button',{name:'Admin',exact:true}).click();return {ctx,page}}
+async function snap(page,name){await page.screenshot({path:`${out}/${name}.png`});shots++}
+for(const theme of ['light','dark']){
+ let {ctx,page}=await pageFor(theme);const banner=page.getByRole('button',{name:/DEMO DATA/});if(await banner.getAttribute('aria-expanded')!=='true')await banner.click();await page.getByRole('button',{name:/Signed out/}).click();await page.goto('http://127.0.0.1:5173/sundayed/#/login');await page.getByRole('button',{name:'Show password'}).click();await snap(page,`login-${theme}-1366`);await ctx.close();
+ for(const width of [1366,360]){({ctx,page}=await pageFor(theme,width));await page.goto('http://127.0.0.1:5173/sundayed/#/team');await snap(page,`team-${theme}-${width}`);await ctx.close();}
+ ({ctx,page}=await pageFor(theme));await page.getByRole('button',{name:/Create event/}).click();await page.getByLabel('Title').fill('Task F Single Test');await page.getByRole('button',{name:/Create event/}).last().click();await page.getByRole('heading',{name:'Event created'}).waitFor();await snap(page,`event-success-single-${theme}`);await ctx.close();
+ ({ctx,page}=await pageFor(theme));await page.getByRole('button',{name:/Create event/}).click();await page.getByLabel('Title').fill('Task F Series Test');await page.getByLabel('Repeat').selectOption('weekly');await page.getByLabel(/How many occurrences/).fill('2');await page.getByRole('button',{name:/Create recurring events/}).click();await page.getByRole('heading',{name:'Event created'}).waitFor({timeout:15000});await snap(page,`event-success-series-${theme}`);await ctx.close();
+ ({ctx,page}=await pageFor(theme));await snap(page,`schedule-${theme}`);await page.goto('http://127.0.0.1:5173/sundayed/#/schedule/image?month=2026-12');await snap(page,`schedule-image-${theme}`);const downloadPromise=page.waitForEvent('download');await page.getByRole('button',{name:'Download PNG'}).first().click();const download=await downloadPromise;await download.saveAs(`${out}/${theme}-${download.suggestedFilename()}`);await ctx.close();
+}
+console.log(`Captured ${shots} screenshots; downloaded two PNGs.`);await browser.close()
+
+

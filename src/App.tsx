@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent, type InputHTMLAttributes } from 'react'
 import { Link, Navigate, Outlet, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { acceptInvite, createChurch, requestPasswordReset, signIn, signOut, signUp, updatePassword } from './lib/api'
 import { errorMessage, useAuth } from './lib/AuthContext'
@@ -91,7 +91,6 @@ function AuthPage({ mode, enabled }: { mode: 'login' | 'signup'; enabled: boolea
   const navigate = useNavigate()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
-  const [showPassword, setShowPassword] = useState(false)
   const [error, setError] = useState(() => {
     const message = window.sessionStorage.getItem('sundayed:auth-callback-error') ?? ''
     window.sessionStorage.removeItem('sundayed:auth-callback-error')
@@ -151,7 +150,7 @@ function AuthPage({ mode, enabled }: { mode: 'login' | 'signup'; enabled: boolea
         </div>
         <form className="auth-form" onSubmit={handleSubmit}>
           <FormField label="Email address" htmlFor={`${mode}-email`}><input id={`${mode}-email`} type="email" autoComplete="off" placeholder="you@example.com" value={email} onChange={(event) => setEmail(event.target.value)} required /></FormField>
-          <FormField label="Password" htmlFor={`${mode}-password`} hint={isSignup ? 'Use at least 8 characters.' : undefined}><span className="password-control"><input id={`${mode}-password`} type={showPassword ? 'text' : 'password'} autoComplete={isSignup ? 'new-password' : 'current-password'} placeholder={isSignup ? 'At least 8 characters' : 'Enter your password'} minLength={isSignup ? 8 : undefined} value={password} onChange={(event) => setPassword(event.target.value)} required /><button type="button" className="password-toggle" aria-pressed={showPassword} aria-label={showPassword ? 'Hide password' : 'Show password'} onClick={() => setShowPassword((visible) => !visible)}><StandardIcon name={showPassword ? 'eyeOff' : 'eye'} /></button></span></FormField>
+          <FormField label="Password" htmlFor={`${mode}-password`} hint={isSignup ? 'Use at least 8 characters.' : undefined}><PasswordInput id={`${mode}-password`} autoComplete={isSignup ? 'new-password' : 'current-password'} placeholder={isSignup ? 'At least 8 characters' : 'Enter your password'} minLength={isSignup ? 8 : undefined} value={password} onChange={(event) => setPassword(event.target.value)} required /></FormField>
           {error && <p className="message error" role="alert">{error}</p>}
           {notice && <p className="message success" role="status">{notice}</p>}
           <Button className="primary-button" type="submit" disabled={!enabled || submitting}>
@@ -167,6 +166,19 @@ function AuthPage({ mode, enabled }: { mode: 'login' | 'signup'; enabled: boolea
       </div>
     </section>
   )
+}
+
+function PasswordInput(props: InputHTMLAttributes<HTMLInputElement>) {
+  const [visible, setVisible] = useState(false)
+  const input = useRef<HTMLInputElement>(null)
+  function toggle() {
+    const field = input.current
+    const start = field?.selectionStart ?? null
+    const end = field?.selectionEnd ?? null
+    setVisible((current) => !current)
+    requestAnimationFrame(() => { if (field && start !== null && end !== null) { field.focus(); field.setSelectionRange(start, end) } })
+  }
+  return <span className="password-control"><input {...props} ref={input} type={visible ? 'text' : 'password'} /><button type="button" className="password-toggle" aria-pressed={visible} aria-label={visible ? 'Hide password' : 'Show password'} onClick={toggle}><span className="password-eye-icon" key={visible ? 'visible' : 'hidden'}><StandardIcon name={visible ? 'eyeOff' : 'eye'} /></span></button></span>
 }
 
 function ForgotPasswordPage({ enabled }: { enabled: boolean }) {
@@ -225,8 +237,8 @@ function ResetPasswordPage() {
   return <main className="page-shell"><section className="home-card password-reset-card">
     <div className="home-icon"><StandardIcon name="sparkles" size={22} /></div><p className="eyebrow">ACCOUNT SECURITY</p><h1>Set a new password</h1><p className="home-email">Choose a password with at least 8 characters.</p>
     <form className="auth-form" onSubmit={submit}>
-      <label htmlFor="new-password">New password</label><input id="new-password" type="password" autoComplete="new-password" minLength={8} value={password} onChange={(event) => setPassword(event.target.value)} required />
-      <label htmlFor="confirm-password">Confirm new password</label><input id="confirm-password" type="password" autoComplete="new-password" minLength={8} value={confirmation} onChange={(event) => setConfirmation(event.target.value)} required />
+      <label htmlFor="new-password">New password</label><PasswordInput id="new-password" autoComplete="new-password" minLength={8} value={password} onChange={(event) => setPassword(event.target.value)} required />
+      <label htmlFor="confirm-password">Confirm new password</label><PasswordInput id="confirm-password" autoComplete="new-password" minLength={8} value={confirmation} onChange={(event) => setConfirmation(event.target.value)} required />
       {error && <p className="message error" role="alert">{error}</p>}
       <button className="primary-button centered-button" type="submit" disabled={busy}>{busy ? 'Updating…' : 'Update password'}<DirectionalIcon /></button>
     </form>

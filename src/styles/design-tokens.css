@@ -12,6 +12,8 @@
   --color-accent-hover: #1c3e2e;
   --color-accent-contrast: #ffffff;
   --color-accent-soft: #e8f0e8;
+  --color-accent-text: #254e3b;
+  accent-color: var(--color-accent);
   --color-success: #21633e;
   --color-success-soft: #e8f4eb;
   --color-warning: #704900;
@@ -670,4 +672,4 @@
   --legacy-size-p8125-rem: .8125rem;
   --legacy-size-p875-rem: .875rem;
   --legacy-size-p9375-rem: .9375rem;
-}
+}\n

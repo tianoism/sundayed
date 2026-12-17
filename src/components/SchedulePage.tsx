@@ -400,16 +400,19 @@ function EventForm({ mode, churchId, initialDate, event, isAdmin, eventTypeOptio
     const nextCreated = new Set(createdDates)
     const nextExisting = new Set(existingDates)
     const failures: DateFailure[] = []
+    let firstEventId: string | null = null
     try {
       const existing = await loadScheduleSeries(churchId, currentSeriesId)
       const knownDates = new Set(existing.map((item) => item.event_date))
+      firstEventId = existing.sort((a, b) => a.event_date.localeCompare(b.event_date))[0]?.id ?? null
       for (const date of datesToTry) {
         if (knownDates.has(date)) {
           nextExisting.add(date)
           continue
         }
         try {
-          await createScheduleEvent(eventInput(date, currentSeriesId))
+          const createdId = await createScheduleEvent(eventInput(date, currentSeriesId))
+          if (!firstEventId) firstEventId = createdId
           knownDates.add(date)
           nextCreated.add(date)
         } catch (callError) {
@@ -424,6 +427,10 @@ function EventForm({ mode, churchId, initialDate, event, isAdmin, eventTypeOptio
     setFailedDates(failures)
     setBusy(false)
     if (nextCreated.size || nextExisting.size) await onSaved()
+    if (failures.length === 0 && nextCreated.size + nextExisting.size >= datesToTry.length) {
+      setCreatedEventId(firstEventId)
+      setOneSaved(true)
+    }
   }
 
   async function submit(eventObject: FormEvent<HTMLFormElement>) {
@@ -444,7 +451,7 @@ function EventForm({ mode, churchId, initialDate, event, isAdmin, eventTypeOptio
   return <div className="schedule-modal-backdrop" role="presentation">
     <aside ref={dialogRef} tabIndex={-1} className="event-editor" role="dialog" aria-modal="true" aria-labelledby="event-editor-heading">
       <div className="event-editor-heading"><div><p className="eyebrow">SCHEDULE</p><h2 id="event-editor-heading">{mode === 'edit' ? 'Edit event' : 'Create event'}</h2></div><button className="close-editor" type="button" aria-label="Close" onClick={onClose} disabled={busy}><StandardIcon name="close" /></button></div>
-      {oneSaved ? <EventSaveSuccess mode={mode} title={title} eventType={eventType} date={eventDate} startTime={startTime} count={seriesId ? createdDates.length : 1} eventId={createdEventId} onClose={onClose} onCreateAnother={onClose} /> : <>
+      {oneSaved ? <EventSaveSuccess mode={mode} title={title} eventType={eventType} date={eventDate} startTime={startTime} count={seriesId ? createdDates.length : 1} eventId={createdEventId} onClose={onClose} onCreateAnother={() => { setOneSaved(false); setTitle(''); setEventDate(nextSunday(eventDate)); setNotes(''); setAllowOverlap(false); setRecurrence('none'); setOccurrenceCount(4); setSeriesId(null); setCreatedDates([]); setExistingDates([]); setFailedDates([]); setCreatedEventId(null); setError('') }} /> : <>
       {mode === 'create' && structureLoading && <p className="structure-check-loading">Checking your church structure…</p>}
       {mode === 'create' && structureLoading && <p className="structure-check-loading">Checking your church structure…</p>}
       {mode === 'create' && !structureLoading && !hasSlots && <div className="no-event-slots"><p>This church has no roles in its structure yet. Add tagged roles before creating an event.</p><Link to="/structure">Go to Structure <DirectionalIcon /></Link></div>}
@@ -675,6 +682,14 @@ function dateKey(date: CalendarDate) {
 function getTodayParts(): CalendarDate {
   const now = new Date()
   return { year: now.getFullYear(), month: now.getMonth() + 1, day: now.getDate() }
+}
+
+function nextSunday(date: string) {
+  const [year, month, day] = date.split('-').map(Number)
+  const current = new Date(Date.UTC(year, month - 1, day))
+  const daysForward = 7 - current.getUTCDay()
+  current.setUTCDate(current.getUTCDate() + daysForward)
+  return `${current.getUTCFullYear()}-${String(current.getUTCMonth() + 1).padStart(2, '0')}-${String(current.getUTCDate()).padStart(2, '0')}`
 }
 
 function weekday(date: CalendarDate) {

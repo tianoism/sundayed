@@ -7,7 +7,8 @@ describe('design palette accessibility contrast', () => {
       it(`${name} ${themeName} meets text and interface contrast`, () => {
         expect(contrastRatio(palette.text, palette.surface), 'text on surface').toBeGreaterThanOrEqual(4.5)
         expect(contrastRatio(palette.muted, palette.surface), 'muted text on surface').toBeGreaterThanOrEqual(4.5)
-        expect(contrastRatio(palette.accentContrast, palette.accent), 'accent text on accent').toBeGreaterThanOrEqual(4.5)
+        expect(contrastRatio(palette.contrast, palette.accent), 'accent text on accent').toBeGreaterThanOrEqual(4.5)
+        expect(contrastRatio(palette.accentText, palette.surface), 'accent text link').toBeGreaterThanOrEqual(4.5)
         expect(contrastRatio(palette.border, palette.surface), 'border against surface').toBeGreaterThanOrEqual(3)
         expect(contrastRatio(palette.focus, palette.surface), 'focus ring against surface').toBeGreaterThanOrEqual(3)
       })

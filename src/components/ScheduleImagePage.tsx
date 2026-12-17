@@ -132,9 +132,9 @@ export default function ScheduleImagePage() {
 
   return (
     <section className="schedule-image-page">
+      <Link className="secondary-button back-to-schedule" to="/schedule"><DirectionalIcon direction="left" /> Back to Schedule</Link>
       <div className="schedule-image-page-heading">
         <div><p className="eyebrow"><span className="eyebrow-dot" /> SHARE YOUR MONTH</p><h1>Schedule image</h1><p>Make a clear, shareable view of your volunteer schedule.</p></div>
-        <Link className="secondary-button back-to-schedule" to="/schedule"><DirectionalIcon direction="left" /> Back to Schedule</Link>
       </div>
 
       <section className="schedule-image-controls">
@@ -221,7 +221,7 @@ function ScheduleImagePreview({ model, monthKey, viewMode, partNumber }: { model
   }
 
   return <article className="schedule-image-preview-card">
-    <div className="image-preview-toolbar"><div><strong>{model.partLabel ?? model.viewTitle}</strong><span>{dimensions.width ? `${dimensions.width} × ${dimensions.height}` : 'Drawing preview…'}</span></div><div className="image-preview-actions"><button className="secondary-button" type="button" onClick={() => setZoomed((value) => !value)} disabled={!dimensions.width}>{zoomed ? 'Fit preview' : 'Full size'}</button><button className="secondary-button" type="button" onClick={() => void download()} disabled={!dimensions.width}>Download PNG</button>{canCopy && <button className="primary-button" type="button" onClick={() => void copyImage()} disabled={!dimensions.width}>Copy image</button>}</div></div>
+    <div className="image-preview-toolbar"><div><strong>{model.partLabel ?? model.viewTitle}</strong><span>{dimensions.width ? `${dimensions.width} × ${dimensions.height}` : 'Drawing preview…'}</span></div><div className="image-preview-actions"><button className="secondary-button" type="button" onClick={() => setZoomed((value) => !value)} disabled={!dimensions.width}>{zoomed ? 'Fit preview' : 'Full size'}</button><button className="primary-button" type="button" onClick={() => void download()} disabled={!dimensions.width}>Download PNG</button>{canCopy && <button className="secondary-button" type="button" onClick={() => void copyImage()} disabled={!dimensions.width}>Copy image</button>}</div></div>
     {drawError && <p className="message error" role="alert">{drawError}</p>}
     {message && <p className={`image-copy-message ${message.includes('could not') ? 'image-copy-error' : ''}`} role="status">{message}</p>}
     <div className={`schedule-image-canvas-viewport ${zoomed ? 'canvas-zoomed' : 'canvas-fit'}`} style={{ '--canvas-width': `${dimensions.width}px` } as React.CSSProperties}><canvas ref={canvasRef} aria-label={`Volunteer schedule image preview for ${model.monthTitle}`} /></div>
