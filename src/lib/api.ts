@@ -1,6 +1,41 @@
 import type { AuthChangeEvent, Session, User } from '@supabase/supabase-js'
 import { supabase } from '../supabase'
-import type { AppMembership, BackupData, ChurchTag, DuplicateEventsResult, EventAssignmentRow, EventSlot, MembershipMinistry, MembershipWithChurch, MinistryNode, NewMinistryNode, ScheduleEvent, ScheduleEventInput, ScheduleImageAssignment, ScheduleImageData, ScheduleImageEvent, ScheduleRangeData, SlotAssignmentWorkspace, StructureData, TeamData, TeamInvite, TeamMember, Volunteer, VolunteerImportRow, VolunteerImportSummary, VolunteerInput, VolunteerName, VolunteerTag, VolunteerWorkspace, Household, PeopleStatus, Person, PersonPastoralNote, StructureMember, StructureSection } from './types'
+import type {
+  AppMembership,
+  BackupData,
+  ChurchTag,
+  DuplicateEventsResult,
+  EventAssignmentRow,
+  EventSlot,
+  Household,
+  MembershipMinistry,
+  MembershipWithChurch,
+  MinistryNode,
+  NewMinistryNode,
+  PeopleStatus,
+  Person,
+  PersonPastoralNote,
+  ScheduleEvent,
+  ScheduleEventInput,
+  ScheduleImageAssignment,
+  ScheduleImageData,
+  ScheduleImageEvent,
+  ScheduleRangeData,
+  SlotAssignmentWorkspace,
+  StructureData,
+  StructureMember,
+  StructureSection,
+  TeamData,
+  TeamInvite,
+  TeamMember,
+  Volunteer,
+  VolunteerImportRow,
+  VolunteerImportSummary,
+  VolunteerInput,
+  VolunteerName,
+  VolunteerTag,
+  VolunteerWorkspace,
+} from './types'
 import { appHashUrl } from './urls'
 import { persistAssignment } from './assignmentSave'
 import { formatName, hasDuplicateName, nameKey } from './formatName'
