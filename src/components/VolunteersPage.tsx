@@ -401,24 +401,3 @@ function downloadFile(filename: string, content: string) {
   anchor.click()
   URL.revokeObjectURL(url)
 }
-
-/* Fix overlapping white box on "Find a tag" search bar in light mode */
-.volunteer-editor .tag-search {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  background: var(--color-field);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  overflow: hidden;
-}
-
-.volunteer-editor .tag-search input[type="search"] {
-  background: transparent;
-  border: 0;
-  box-shadow: none;
-  outline: none;
-  color: var(--color-field-text);
-  width: 100%;
-  min-width: 0;
-}
