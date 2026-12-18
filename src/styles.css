@@ -1259,7 +1259,7 @@ html[data-theme="dark"] .row-actions .row-delete {
 
 /* Hide mobile menu button on desktop (matches 760px mobile breakpoint) */
 @media (min-width: 761px) {
-  header.topbar .menu-toggle.ui-icon-button {
+  header.shell-topbar .menu-toggle.ui-icon-button {
     display: none !important;
   }
 }
