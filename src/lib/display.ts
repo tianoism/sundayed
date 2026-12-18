@@ -17,7 +17,7 @@ const keys = {
   density: 'sundayed:display-density',
 } as const
 
-const defaults: DisplayPreferences = { theme: 'system', size: 'standard', accent: 'forest', density: 'comfortable' }
+const defaults: DisplayPreferences = { theme: 'light', size: 'standard', accent: 'forest', density: 'comfortable' }
 const choices = {
   theme: ['system', 'light', 'dark'],
   size: ['standard', 'large', 'extra-large'],
