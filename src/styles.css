@@ -1286,3 +1286,48 @@ html[data-theme="dark"] .row-actions .row-delete {
   box-sizing: border-box;
   text-decoration: none;
 }
+
+/* Dark-mode contrast fixes for drawers, close buttons, and preview/summary boxes */
+html[data-theme="dark"] .close-editor {
+  background: var(--color-surface-raised, #242b26) !important;
+  color: var(--color-text, #eef2ee) !important;
+  border: 1px solid var(--color-border-strong, #3f4b43) !important;
+}
+
+html[data-theme="dark"] .close-editor:hover:not(:disabled) {
+  background: var(--color-border, #313b34) !important;
+  color: var(--color-text, #eef2ee) !important;
+}
+
+html[data-theme="dark"] .close-editor svg {
+  color: currentColor;
+  stroke: currentColor;
+}
+
+html[data-theme="dark"] .date-preview,
+html[data-theme="dark"] .duplicate-summary,
+html[data-theme="dark"] .missing-roles-preview,
+html[data-theme="dark"] .assignment-overlap-summary {
+  background: var(--color-surface-raised, #1f2521) !important;
+  color: var(--color-text, #eef2ee) !important;
+  border: 1px solid var(--color-border, #354038) !important;
+}
+
+html[data-theme="dark"] .date-preview strong,
+html[data-theme="dark"] .date-preview li,
+html[data-theme="dark"] .duplicate-summary strong,
+html[data-theme="dark"] .duplicate-summary p,
+html[data-theme="dark"] .missing-roles-preview h3,
+html[data-theme="dark"] .missing-roles-preview li,
+html[data-theme="dark"] .assignment-overlap-summary h2,
+html[data-theme="dark"] .assignment-overlap-summary li {
+  color: var(--color-text, #eef2ee) !important;
+}
+
+html[data-theme="dark"] .date-preview ol {
+  color: var(--color-text-muted, #c4cec6) !important;
+}
+
+html[data-theme="dark"] .duplicate-summary a {
+  color: #a9d9b3 !important;
+}
