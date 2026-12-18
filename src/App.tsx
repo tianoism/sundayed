@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type InputHTMLAttributes } from 'react'
 import { Link, Navigate, Outlet, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom'
-import { acceptInvite, createChurch, requestPasswordReset, signIn, signOut, signUp, updatePassword } from './lib/api'
+import { acceptInvite, createChurch, requestPasswordReset, signIn, signInWithGoogle, signOut, signUp, updatePassword } from './lib/api'
 import { errorMessage, useAuth } from './lib/AuthContext'
 import LoadingIndicator from './components/LoadingIndicator'
 import StructurePage from './components/StructurePage'
