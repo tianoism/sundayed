@@ -258,7 +258,7 @@ button:disabled { cursor: not-allowed; opacity: .56; }
 .role-admin { border-color: var(--legacy-color-e9dfcd); background: var(--legacy-color-faf6ee); color: var(--legacy-color-84673b); }
 .logout-button { padding: var(--legacy-size-8-px) var(--legacy-size-12-px); border: var(--legacy-size-1-px) solid var(--legacy-color-e2e7e0); border-radius: var(--legacy-size-5-px); background: var(--color-surface); color: var(--legacy-color-536357); cursor: pointer; font-size: max(var(--legacy-size-p9375-rem), var(--legacy-size-0p6875-rem)); font-weight: 600; }
 .logout-button:hover:not(:disabled) { background: var(--legacy-color-f5f7f3); }
-.menu-toggle { display: none; }
+.topbar .menu-toggle { display: none; }
 .shell-body { display: grid; grid-template-columns: var(--legacy-size-226-px) minmax(0, 1fr); max-width: var(--legacy-size-1500-px); min-height: calc(100vh - var(--legacy-size-76-px)); margin: 0 auto; }
 .sidebar { position: relative; display: flex; flex-direction: column; min-height: 100%; padding: var(--legacy-size-32-px) var(--legacy-size-18-px) var(--legacy-size-24-px); border-right: var(--legacy-size-1-px) solid var(--legacy-color-e4e8e1); background: var(--legacy-color-f8f9f6); }
 .sidebar-label { margin: 0 0 var(--legacy-size-13-px) var(--legacy-size-11-px); color: var(--legacy-color-707570); font-size: max(var(--legacy-size-p9375-rem), var(--legacy-size-0p5625-rem)); font-weight: 700; letter-spacing: var(--legacy-size-1p4-px); }
