@@ -1257,8 +1257,32 @@ html[data-theme="dark"] .row-actions .row-delete {
   margin-bottom: 0.75rem;
 }
 
-@media (min-width: 901px) {
-  .topbar .menu-toggle {
+/* Hide mobile menu button on desktop (matches 760px mobile breakpoint) */
+@media (min-width: 761px) {
+  header.topbar .menu-toggle.ui-icon-button {
     display: none !important;
   }
+}
+
+/* Match Schedule image link height & alignment with Duplicate and + Create event */
+.schedule-heading-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.schedule-heading-actions .schedule-image-link,
+.schedule-heading-actions .duplicate-events-button,
+.schedule-heading-actions .create-event-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--legacy-size-38-px, 2.5rem);
+  height: var(--legacy-size-38-px, 2.5rem);
+  padding: 0 1rem;
+  font-size: 0.875rem;
+  line-height: 1;
+  white-space: nowrap;
+  box-sizing: border-box;
+  text-decoration: none;
 }
