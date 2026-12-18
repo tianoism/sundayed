@@ -179,6 +179,7 @@ export type DuplicateEventsResult = {
 }
 
 export type BackupData = {
+  schema_version?: number
   volunteers: (Volunteer & { tags: string[] })[]
   tags: ChurchTag[]
   nodes: MinistryNode[]
@@ -188,6 +189,12 @@ export type BackupData = {
   volunteerNames: VolunteerName[]
   members: Pick<TeamMember, 'id' | 'email' | 'role'>[]
   membershipMinistries: MembershipMinistry[]
+  // Phase 1 additive backup tables
+  structureSections?: StructureSection[]
+  structureMembers?: StructureMember[]
+  peopleStatuses?: PeopleStatus[]
+  households?: Household[]
+  people?: Person[]
 }
 
 export type ScheduleImageEvent = Pick<ScheduleEvent, 'id' | 'title' | 'event_type' | 'event_date' | 'start_time'>
@@ -196,6 +203,7 @@ export type ScheduleImageAssignment = {
   event_id: string
   slot_id: string
   volunteer_id: string
+  note?: string | null
 }
 
 export type EventAssignmentRow = ScheduleImageAssignment & {
@@ -226,4 +234,83 @@ export type AuthContextValue = {
   passwordRecovery: boolean
   clearPasswordRecovery: () => void
   refreshMembership: () => Promise<AppMembership | null>
+}
+
+// ============================================================
+// Phase 1 Core ChMS Types (People, Households, Structure Sections)
+// ============================================================
+
+export type Household = {
+  id: string
+  church_id: string
+  name: string
+  address: string | null
+  created_at: string
+}
+
+export type PeopleStatus = {
+  id: string
+  church_id: string
+  name: string
+  slug: string
+  sort_order: number
+  is_system: boolean
+}
+
+export type Person = Volunteer & {
+  status_id: string | null
+  household_id: string | null
+  household_role: string | null
+  created_at?: string
+}
+
+export type PersonPastoralNote = {
+  id: string
+  church_id: string
+  person_id: string
+  author_id: string | null
+  body: string
+  created_at: string
+}
+
+export type CustomFieldType = 'text' | 'date' | 'select' | 'boolean' | 'number'
+
+export type PeopleCustomField = {
+  id: string
+  church_id: string
+  label: string
+  field_key: string
+  field_type: CustomFieldType
+  options: string[]
+  is_sensitive: boolean
+  sort_order: number
+}
+
+export type PeopleCustomFieldValue = {
+  church_id: string
+  person_id: string
+  field_id: string
+  value: unknown
+}
+
+export type StructureSection = {
+  id: string
+  church_id: string
+  name: string
+  sort_order: number
+  use_for_scheduling: boolean
+  created_at: string
+}
+
+export type StructureMember = {
+  church_id: string
+  node_id: string
+  person_id: string
+  role_label: string | null
+  joined_at: string
+}
+
+export type PersonImportRow = VolunteerImportRow & {
+  statusSlug?: string
+  householdName?: string
 }
