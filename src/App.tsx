@@ -127,6 +127,23 @@ function AuthPage({ mode, enabled }: { mode: 'login' | 'signup'; enabled: boolea
     }
   }
 
+  async function handleGoogleSignIn() {
+    setError('')
+    setNotice('')
+    if (!enabled) {
+      setError('Google sign-in is not available in demo mode.')
+      return
+    }
+    setSubmitting(true)
+    try {
+      if (returnTo.startsWith('/join/')) savePendingInviteReturn(returnTo)
+      await signInWithGoogle()
+    } catch (submitError) {
+      setError(errorMessage(submitError))
+      setSubmitting(false)
+    }
+  }
+  
   return (
     <section className="auth-layout">
       <div className="welcome-panel">
