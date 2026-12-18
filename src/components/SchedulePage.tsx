@@ -167,8 +167,7 @@ export default function SchedulePage() {
   return (
     <section className="schedule-page">
       <div className="schedule-heading">
-        <div><p className="eyebrow"><span className="eyebrow-dot" /> YOUR CHURCH</p><h1>Schedule</h1><p>See what’s coming up in your community.</p></div>
-        <div className="schedule-heading-actions"><Link className="secondary-button schedule-image-link" to={`/schedule/image?month=${monthKey(month.year, month.month)}`}>Schedule image</Link>{isAdmin && <><button className="secondary-button duplicate-events-button" type="button" onClick={() => setDuplicatingEvents(true)}>Duplicate</button><button className="primary-button create-event-button" type="button" onClick={() => setCreatingDate(dateKey({ ...month, day: 1 }))}>+ Create event</button></>}</div>
+      <div><p className="eyebrow"><span className="eyebrow-dot" /> YOUR CHURCH CALENDAR</p><h1>Schedule</h1><p>See what’s coming up in your community.</p></div>        <div className="schedule-heading-actions"><Link className="secondary-button schedule-image-link" to={`/schedule/image?month=${monthKey(month.year, month.month)}`}>Schedule image</Link>{isAdmin && <><button className="secondary-button duplicate-events-button" type="button" onClick={() => setDuplicatingEvents(true)}>Duplicate</button><button className="primary-button create-event-button" type="button" onClick={() => setCreatingDate(dateKey({ ...month, day: 1 }))}>+ Create event</button></>}</div>
       </div>
       {!isAdmin && <div className="readonly-note"><StandardIcon name="eye" /> Your schedule is read-only.</div>}
       {error && <div className="message error schedule-error" role="alert"><span>{error}</span><button type="button" className="inline-retry" onClick={() => void refresh()} disabled={loading || busy}>Reload</button></div>}
