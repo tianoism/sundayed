@@ -31,7 +31,7 @@ export async function signUp(email: string, password: string) {
   const emailRedirectTo = appHashUrl('/login?confirmed=1')
   const { data, error } = await client().auth.signUp({ email, password, options: { emailRedirectTo } })
   if (error) throw error
-  return data
+  return data/
 }
 
 export async function signInWithGoogle() {
@@ -874,7 +874,7 @@ export async function loadScheduleImageData(churchId: string, monthStart: string
       if (page.length < 1000) break
     }
     for (let offset = 0; ; offset += 1000) {
-      const { data, error } = await client().from('assignments').select('event_id, slot_id, volunteer_id')
+      const { data, error } = await client().from('assignments').select('event_id, slot_id, volunteer_id, note')
         .in('event_id', idBatch).order('event_id').order('slot_id').order('volunteer_id')
         .range(offset, offset + 999)
       if (error) throw error
@@ -982,4 +982,177 @@ export async function loadBackupData(churchId: string): Promise<BackupData> {
     members,
     membershipMinistries,
   }
+}
+
+// ============================================================
+// Phase 1 Core ChMS API Helpers (Additive)
+// ============================================================
+
+export async function loadStructureSections(churchId: string): Promise<StructureSection[]> {
+  const { data, error } = await client()
+    .from('structure_sections')
+    .select('id, church_id, name, sort_order, use_for_scheduling, created_at')
+    .eq('church_id', churchId)
+    .order('sort_order')
+    .order('created_at')
+  if (error) throw error
+  return (data ?? []) as StructureSection[]
+}
+
+export async function createStructureSection(
+  churchId: string,
+  input: { name: string; use_for_scheduling?: boolean; sort_order?: number }
+): Promise<StructureSection> {
+  const cleanName = formatName(input.name)
+  if (!cleanName) throw new Error('Section name is required.')
+  const { data, error } = await client()
+    .from('structure_sections')
+    .insert({
+      church_id: churchId,
+      name: cleanName,
+      use_for_scheduling: input.use_for_scheduling ?? false,
+      sort_order: input.sort_order ?? 0,
+    })
+    .select('id, church_id, name, sort_order, use_for_scheduling, created_at')
+    .single()
+  if (error) throw error
+  return data as StructureSection
+}
+
+export async function updateStructureSection(
+  churchId: string,
+  sectionId: string,
+  patch: Partial<Pick<StructureSection, 'name' | 'use_for_scheduling' | 'sort_order'>>
+): Promise<StructureSection> {
+  const payload = { ...patch }
+  if (payload.name !== undefined) {
+    payload.name = formatName(payload.name)
+    if (!payload.name) throw new Error('Section name is required.')
+  }
+  const { data, error } = await client()
+    .from('structure_sections')
+    .update(payload)
+    .eq('church_id', churchId)
+    .eq('id', sectionId)
+    .select('id, church_id, name, sort_order, use_for_scheduling, created_at')
+    .single()
+  if (error) throw error
+  return data as StructureSection
+}
+
+export async function loadStructureMembers(churchId: string): Promise<StructureMember[]> {
+  const { data, error } = await client()
+    .from('structure_members')
+    .select('church_id, node_id, person_id, role_label, joined_at')
+    .eq('church_id', churchId)
+  if (error) throw error
+  return (data ?? []) as StructureMember[]
+}
+
+export async function upsertStructureMember(
+  churchId: string,
+  nodeId: string,
+  personId: string,
+  roleLabel: string | null = null
+): Promise<StructureMember> {
+  const { data, error } = await client()
+    .from('structure_members')
+    .upsert({
+      church_id: churchId,
+      node_id: nodeId,
+      person_id: personId,
+      role_label: roleLabel?.trim() || null,
+    })
+    .select('church_id, node_id, person_id, role_label, joined_at')
+    .single()
+  if (error) throw error
+  return data as StructureMember
+}
+
+export async function removeStructureMember(
+  churchId: string,
+  nodeId: string,
+  personId: string
+): Promise<void> {
+  const { error } = await client()
+    .from('structure_members')
+    .delete()
+    .eq('church_id', churchId)
+    .eq('node_id', nodeId)
+    .eq('person_id', personId)
+  if (error) throw error
+}
+
+export async function loadPeopleStatuses(churchId: string): Promise<PeopleStatus[]> {
+  const { data, error } = await client()
+    .from('people_statuses')
+    .select('id, church_id, name, slug, sort_order, is_system')
+    .eq('church_id', churchId)
+    .order('sort_order')
+    .order('name')
+  if (error) throw error
+  return (data ?? []) as PeopleStatus[]
+}
+
+export async function loadHouseholds(churchId: string): Promise<Household[]> {
+  const { data, error } = await client()
+    .from('households')
+    .select('id, church_id, name, address, created_at')
+    .eq('church_id', churchId)
+    .order('name')
+  if (error) throw error
+  return (data ?? []) as Household[]
+}
+
+export async function loadPeople(churchId: string): Promise<Person[]> {
+  const { data, error } = await client()
+    .from('people')
+    .select('id, church_id, name, contact, notes, active, status_id, household_id, household_role, created_at')
+    .eq('church_id', churchId)
+    .order('name')
+  if (error) throw error
+  return (data ?? []) as Person[]
+}
+
+export async function setPersonActive(
+  churchId: string,
+  personId: string,
+  active: boolean
+): Promise<Person> {
+  const { data, error } = await client()
+    .from('people')
+    .update({ active })
+    .eq('church_id', churchId)
+    .eq('id', personId)
+    .select('id, church_id, name, contact, notes, active, status_id, household_id, household_role, created_at')
+    .single()
+  if (error) throw error
+  return data as Person
+}
+
+export async function loadPersonPastoralNotes(
+  churchId: string,
+  personId: string
+): Promise<PersonPastoralNote[]> {
+  const { data, error } = await client()
+    .from('person_pastoral_notes')
+    .select('id, church_id, person_id, author_id, body, created_at')
+    .eq('church_id', churchId)
+    .eq('person_id', personId)
+    .order('created_at', { ascending: false })
+  if (error) throw error
+  return (data ?? []) as PersonPastoralNote[]
+}
+
+export async function updateAssignmentNote(
+  churchId: string,
+  slotId: string,
+  note: string | null
+): Promise<void> {
+  const { error } = await client()
+    .from('assignments')
+    .update({ note: note?.trim() || null })
+    .eq('church_id', churchId)
+    .eq('slot_id', slotId)
+  if (error) throw error
 }
