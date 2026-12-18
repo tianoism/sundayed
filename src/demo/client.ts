@@ -18,13 +18,33 @@ let listeners: ((event: AuthChangeEvent, value: Session | null) => void)[] = []
 let generatedId = 90000
 export const demoBundleCheckMarker = 'SUNDAYED_DEMO_ONLY_MARKER_6729'
 
+const structure_sections: any[] = [
+  {
+    id: uuid(50),
+    church_id: churchId,
+    name: 'Ministries & Roles',
+    sort_order: 0,
+    use_for_scheduling: true,
+    created_at: createdAt,
+  },
+]
+
 const tags = ['Drums', 'Bass', 'Acoustic Guitar', 'Electric Guitar', 'Keys', 'Singer', 'Dancer', 'Photographer', 'Videographer', 'Presenter', 'Sound', 'Livestream']
   .map((name, index) => ({ id: uuid(100 + index), church_id: churchId, name }))
 const tagByName = new Map(tags.map((tag) => [tag.name, tag.id]))
 const nodes: any[] = []
 function addNode(name: string, parent_id: string | null, tagName: string | null = null) {
   const siblings = nodes.filter((node) => node.parent_id === parent_id)
-  const node = { id: uuid(200 + nodes.length), church_id: churchId, parent_id, name, tag_id: tagName ? tagByName.get(tagName) : null, sort_order: siblings.length }
+  const node = {
+    id: uuid(200 + nodes.length),
+    church_id: churchId,
+    parent_id,
+    name,
+    tag_id: tagName ? tagByName.get(tagName) : null,
+    sort_order: siblings.length,
+    section_id: structure_sections[0].id,
+    level_label: null,
+  }
   nodes.push(node)
   return node
 }
@@ -54,6 +74,24 @@ const volunteers: any[] = firstNames.map((first, index) => ({
   notes: index === 0 ? 'Long name sample to check wrapping on small screens.' : '',
   active: ![8, 17, 31].includes(index),
 }))
+
+const people_statuses: any[] = [
+  { id: uuid(510), church_id: churchId, name: 'Member', slug: 'member', sort_order: 10, is_system: true },
+  { id: uuid(511), church_id: churchId, name: 'Visitor', slug: 'visitor', sort_order: 20, is_system: true },
+  { id: uuid(512), church_id: churchId, name: 'Inactive', slug: 'inactive', sort_order: 30, is_system: true },
+]
+const households: any[] = []
+const people: any[] = volunteers.map((volunteer) => ({
+  ...volunteer,
+  status_id: volunteer.active ? people_statuses[0].id : people_statuses[2].id,
+  household_id: null,
+  household_role: null,
+  created_at: createdAt,
+}))
+const person_pastoral_notes: any[] = []
+const structure_members: any[] = []
+const people_custom_fields: any[] = []
+const people_custom_field_values: any[] = []
 
 const volunteer_tags: any[] = []
 const tagNames = tags.map((tag) => tag.name)
@@ -112,7 +150,7 @@ for (let eventIndex = 0; eventIndex < eventSeeds.length; eventIndex += 1) {
     if (slotIndex < Math.ceil(sortedRoles.length * 0.7)) {
       const eligible = volunteers.filter((volunteer) => volunteer.active && volunteer_tags.some((link) => link.volunteer_id === volunteer.id && link.tag_id === role.tag_id))
       const volunteer = eligible[(slotIndex + eventIndex) % eligible.length]
-      assignments.push({ id: uuid(4000 + eventIndex * 40 + slotIndex), church_id: churchId, event_id: eventId, slot_id: slot.id, volunteer_id: volunteer.id })
+      assignments.push({ id: uuid(4000 + eventIndex * 40 + slotIndex), church_id: churchId, event_id: eventId, slot_id: slot.id, volunteer_id: volunteer.id, note: null })
     }
   }
 }
@@ -123,7 +161,28 @@ const firstSingerAssignment = assignments.find((assignment) => assignment.slot_i
 const secondSingerAssignment = assignments.find((assignment) => assignment.slot_id === overlapSlots[1]?.id)
 if (firstSingerAssignment && secondSingerAssignment) secondSingerAssignment.volunteer_id = firstSingerAssignment.volunteer_id
 
-const tables: Record<string, any[]> = { churches: [church], memberships, membership_ministries, invites, tags, ministry_nodes: nodes, volunteers, volunteer_tags, events, event_slots, assignments, activity_log }
+const tables: Record<string, any[]> = {
+  churches: [church],
+  memberships,
+  membership_ministries,
+  invites,
+  tags,
+  ministry_nodes: nodes,
+  volunteers,
+  volunteer_tags,
+  events,
+  event_slots,
+  assignments,
+  activity_log,
+  structure_sections,
+  structure_members,
+  people_statuses,
+  households,
+  people,
+  person_pastoral_notes,
+  people_custom_fields,
+  people_custom_field_values,
+}
 
 function uuid(number: number) { return `00000000-0000-4000-8000-${String(number).padStart(12, '0')}` }
 function groupLabel(node: any) {
@@ -164,6 +223,7 @@ class DemoQuery implements PromiseLike<any> {
   constructor(private table: string) {}
   select(_selection = '*', options?: { count?: string; head?: boolean }) { this.returning = this.operation !== 'select'; this.countOption = options?.count === 'exact'; this.head = Boolean(options?.head); return this }
   insert(values: any) { this.operation = 'insert'; this.values = values; return this }
+  upsert(values: any) { this.operation = 'upsert'; this.values = values; return this }
   update(values: any) { this.operation = 'update'; this.values = values; return this }
   delete() { this.operation = 'delete'; return this }
   eq(column: string, value: unknown) { this.filters.push({ column, kind: 'eq', value }); return this }
@@ -201,6 +261,28 @@ class DemoQuery implements PromiseLike<any> {
       const values = Array.isArray(this.values) ? this.values : [this.values]
       output = values.map((value) => {
         const row = { id: value.id ?? uuid(++generatedId), created_at: value.created_at ?? new Date().toISOString(), ...value }
+        rows.push(row)
+        return this.decorate(row)
+      })
+    }
+    if (this.operation === 'upsert') {
+      const values = Array.isArray(this.values) ? this.values : [this.values]
+      output = values.map((value) => {
+        const existing = rows.find((row) =>
+          (value.id && row.id === value.id) ||
+          (this.table === 'structure_members' && row.node_id === value.node_id && row.person_id === value.person_id) ||
+          (this.table === 'people_custom_field_values' && row.person_id === value.person_id && row.field_id === value.field_id)
+        )
+        if (existing) {
+          Object.assign(existing, value)
+          return this.decorate(existing)
+        }
+        const row = {
+          id: value.id ?? uuid(++generatedId),
+          created_at: value.created_at ?? new Date().toISOString(),
+          joined_at: value.joined_at ?? new Date().toISOString(),
+          ...value,
+        }
         rows.push(row)
         return this.decorate(row)
       })
@@ -297,3 +379,156 @@ export const demoSupabase = {
 
 export const demoChurch = church
 export const demoUser = user
+```[cite: 1]
+
+---
+
+### 2. `src/components/BackupPage.tsx`
+Ano ang naidagdag:
+* Naglagay ng **`manifest.json`** sa loob ng backup `.zip` na may `schema_version: 2`, `exported_at`, at row counts para future-proof ang backups.
+* Dinagdagan ng **`note`** column ang `assignments.csv` (para ma-save ang `MD`, `Lead`, `Trainee`, `Sub`, atbp.).
+
+I-select all (**Ctrl + A**) at i-replace ang buong laman ng **`src/components/BackupPage.tsx`**:
+
+```tsx
+import { useState } from 'react'
+import { Link, Navigate } from 'react-router-dom'
+import { loadBackupData } from '../lib/api'
+import { errorMessage, useAuth } from '../lib/AuthContext'
+import type { BackupData } from '../lib/types'
+import { DirectionalIcon, StandardIcon } from './ui'
+
+type BackupFile = { name: string; rows: string[][] }
+
+export default function BackupPage() {
+  const { church, role } = useAuth()
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+  const [summary, setSummary] = useState<BackupFile[] | null>(null)
+
+  if (role !== 'admin') return <Navigate to="/schedule" replace />
+
+  async function downloadBackup() {
+    if (!church) return
+    setLoading(true)
+    setError('')
+    setSummary(null)
+    try {
+      const data = await loadBackupData(church.id)
+      const files = makeBackupFiles(data)
+      const { default: JSZip } = await import('jszip')
+      const zip = new JSZip()
+      zip.file(
+        'manifest.json',
+        JSON.stringify(
+          {
+            schema_version: 2,
+            exported_at: new Date().toISOString(),
+            files: files.map((file) => ({ name: file.name, rows: file.rows.length - 1 })),
+          },
+          null,
+          2,
+        ),
+      )
+      for (const file of files) zip.file(file.name, `\uFEFF${csvText(file.rows)}`)
+      const blob = await zip.generateAsync({ type: 'blob' })
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = `sundayed-backup-${localDateKey()}.zip`
+      link.click()
+      window.setTimeout(() => URL.revokeObjectURL(url), 1500)
+      setSummary(files)
+    } catch (backupError) {
+      setError(errorMessage(backupError))
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  return <section className="backup-page">
+    <div className="backup-heading"><div><p className="eyebrow"><span className="eyebrow-dot" /> YOUR CHURCH</p><h1>Data backup</h1><p>Download a private copy of your church data.</p></div><Link className="secondary-button" to="/schedule"><DirectionalIcon direction="left" /> Schedule</Link></div>
+    <article className="backup-card">
+      <div className="backup-card-icon"><StandardIcon name="download" /></div>
+      <h2>Full data backup</h2>
+      <p>The ZIP includes volunteers, tags, structure, events, assignments, and member ministry access.</p>
+      <p className="backup-privacy-note">Keep this file private. It contains names and contact details of your volunteers.</p>
+      {error && <p className="message error" role="alert">{error}</p>}
+      <button className="primary-button" type="button" onClick={() => void downloadBackup()} disabled={loading || !church}>{loading ? 'Preparing backup…' : 'Download backup (.zip)'}<StandardIcon name="download" /></button>
+      {loading && <p className="backup-loading" role="status"><span className="loading-spinner" aria-hidden="true" /> Loading all records and building the ZIP…</p>}
+      {summary && <div className="backup-summary" role="status"><strong>Backup downloaded</strong><p>Rows included:</p><ul>{summary.map((file) => <li key={file.name}><span>{file.name}</span><span>{file.rows.length - 1}</span></li>)}</ul></div>}
+    </article>
+  </section>
+}
+
+function makeBackupFiles(data: BackupData): BackupFile[] {
+  const tagName = new Map(data.tags.map((tag) => [tag.id, tag.name]))
+  const volunteerTags = new Map<string, string[]>()
+  for (const volunteer of data.volunteers) volunteerTags.set(volunteer.id, volunteer.tags)
+
+  const nodeById = new Map(data.nodes.map((node) => [node.id, node]))
+  const childNodes = new Map<string | null, typeof data.nodes>()
+  for (const node of data.nodes) {
+    const siblings = childNodes.get(node.parent_id) ?? []
+    siblings.push(node)
+    childNodes.set(node.parent_id, siblings)
+  }
+  for (const siblings of childNodes.values()) siblings.sort((a, b) => a.sort_order - b.sort_order || a.name.localeCompare(b.name))
+  const orderedNodes: typeof data.nodes = []
+  const visit = (parentId: string | null) => {
+    for (const node of childNodes.get(parentId) ?? []) {
+      orderedNodes.push(node)
+      visit(node.id)
+    }
+  }
+  visit(null)
+  const nodePath = (nodeId: string) => {
+    const names: string[] = []
+    let node = nodeById.get(nodeId)
+    while (node) {
+      names.unshift(node.name)
+      node = node.parent_id ? nodeById.get(node.parent_id) : undefined
+    }
+    return names.join(' > ')
+  }
+
+  const eventById = new Map(data.events.map((event) => [event.id, event]))
+  const slotById = new Map(data.slots.map((slot) => [slot.id, slot]))
+  const volunteerName = new Map(data.volunteerNames.map((volunteer) => [volunteer.id, volunteer.name]))
+  const membershipAssignments = new Map<string, string[]>()
+  for (const assignment of data.membershipMinistries) {
+    const paths = membershipAssignments.get(assignment.membership_id) ?? []
+    paths.push(nodePath(assignment.node_id))
+    membershipAssignments.set(assignment.membership_id, paths)
+  }
+
+  return [
+    { name: 'volunteers.csv', rows: [['name', 'contact', 'notes', 'active', 'tags'], ...data.volunteers.map((item) => [item.name, item.contact ?? '', item.notes ?? '', item.active ? 'true' : 'false', (volunteerTags.get(item.id) ?? []).join('; ')])] },
+    { name: 'tags.csv', rows: [['name'], ...data.tags.map((tag) => [tag.name])] },
+    { name: 'structure.csv', rows: [['path', 'name', 'tag', 'type', 'sort_order'], ...orderedNodes.map((node) => [nodePath(node.id), node.name, node.tag_id ? tagName.get(node.tag_id) ?? '' : '', node.tag_id ? 'role' : 'branch', String(node.sort_order)])] },
+    { name: 'events.csv', rows: [['date', 'start_time', 'title', 'type', 'allow_overlap', 'notes'], ...data.events.map((event) => [event.event_date, event.start_time?.slice(0, 5) ?? '', event.title, event.event_type, event.allow_overlap ? 'true' : 'false', event.notes ?? ''])] },
+    { name: 'assignments.csv', rows: [['date', 'start_time', 'event_title', 'branch', 'role', 'volunteer_name', 'note'], ...data.assignments.flatMap((assignment) => {
+      const event = eventById.get(assignment.event_id)
+      const slot = slotById.get(assignment.slot_id)
+      if (!event || !slot) return []
+      return [[event.event_date, event.start_time?.slice(0, 5) ?? '', event.title, slot.group_label ?? '', slot.label, volunteerName.get(assignment.volunteer_id) ?? '', assignment.note ?? '']]
+    })] },
+    { name: 'members.csv', rows: [['email', 'role', 'ministries'], ...data.members.map((member) => [member.email, member.role, (membershipAssignments.get(member.id) ?? []).sort((a, b) => a.localeCompare(b)).join('; ')])] },
+  ]
+}
+
+function csvText(rows: string[][]) {
+  return rows.map((row) => row.map(escapeCsvCell).join(',')).join('\r\n') + '\r\n'
+}
+
+function escapeCsvCell(input: string) {
+  // Quote every value and neutralize spreadsheet formulas before placing data in CSV files.
+  const safe = /^[=+\-@]/.test(input) ? `'${input}` : input
+  return `"${safe.replace(/"/g, '""')}"`
+}
+
+function localDateKey() {
+  const today = new Date()
+  return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
+}
+```[cite: 3]
