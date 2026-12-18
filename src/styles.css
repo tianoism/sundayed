@@ -1256,3 +1256,9 @@ html[data-theme="dark"] .row-actions .row-delete {
   gap: 0.625rem;
   margin-bottom: 0.75rem;
 }
+
+@media (min-width: 901px) {
+  .topbar .menu-toggle {
+    display: none !important;
+  }
+}
