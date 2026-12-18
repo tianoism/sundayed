@@ -66,7 +66,7 @@ export async function signUp(email: string, password: string) {
   const emailRedirectTo = appHashUrl('/login?confirmed=1')
   const { data, error } = await client().auth.signUp({ email, password, options: { emailRedirectTo } })
   if (error) throw error
-  return data/
+  return data
 }
 
 export async function signInWithGoogle() {
@@ -987,7 +987,7 @@ export async function loadBackupData(churchId: string): Promise<BackupData> {
     loadPages<MinistryNode>((from, to) => client().from('ministry_nodes').select(structureSelect).eq('church_id', churchId).order('sort_order').order('id').range(from, to)),
     loadPages<ScheduleEvent>((from, to) => client().from('events').select(eventSelect).eq('church_id', churchId).order('event_date').order('start_time').order('id').range(from, to)),
     loadPages<EventSlot>((from, to) => client().from('event_slots').select(eventSlotSelect).order('event_id').order('sort_order').order('id').range(from, to)),
-    loadPages<ScheduleImageAssignment>((from, to) => client().from('assignments').select('event_id, slot_id, volunteer_id').order('event_id').order('slot_id').order('volunteer_id').range(from, to)),
+    loadPages<ScheduleImageAssignment>((from, to) => client().from('assignments').select('event_id, slot_id, volunteer_id, note').order('event_id').order('slot_id').order('volunteer_id').range(from, to)),
     loadPages<Pick<TeamMember, 'id' | 'email' | 'role'>>((from, to) => client().from('memberships').select('id, email, role').eq('church_id', churchId).order('email').order('id').range(from, to)),
     loadPages<MembershipMinistry>((from, to) => client().from('membership_ministries').select('membership_id, node_id, church_id').eq('church_id', churchId).order('membership_id').order('node_id').range(from, to)),
   ])
