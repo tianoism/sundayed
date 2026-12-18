@@ -34,6 +34,13 @@ export async function signUp(email: string, password: string) {
   return data
 }
 
+export async function signInWithGoogle() {
+  // Return to the site root. main.tsx already reads the session from the URL.
+  const redirectTo = `${window.location.origin}${import.meta.env.BASE_URL}`
+  const { error } = await client().auth.signInWithOAuth({ provider: 'google', options: { redirectTo } })
+  if (error) throw error
+}
+
 export async function requestPasswordReset(email: string) {
   const redirectTo = appHashUrl('/login?recovery=1')
   const { error } = await client().auth.resetPasswordForEmail(email.trim(), { redirectTo })
