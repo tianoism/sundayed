@@ -9,8 +9,6 @@ import {
   loadPeople,
   loadPeopleStatuses,
   loadPersonPastoralNotes,
-  loadStructureMembers,
-  loadStructureSections,
   loadVolunteerWorkspace,
   updateVolunteer,
 } from '../lib/api'
@@ -22,8 +20,6 @@ import type {
   Person,
   PersonImportRow,
   PersonPastoralNote,
-  StructureMember,
-  StructureSection,
   Volunteer,
   VolunteerImportSummary,
   VolunteerInput,
@@ -49,8 +45,6 @@ export default function VolunteersPage() {
   const [workspace, setWorkspace] = useState<VolunteerWorkspace>(emptyWorkspace)
   const [people, setPeople] = useState<Person[]>([])
   const [statuses, setStatuses] = useState<PeopleStatus[]>([])
-  const [sections, setSections] = useState<StructureSection[]>([])
-  const [structureMembers, setStructureMembers] = useState<StructureMember[]>([])
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -72,18 +66,14 @@ export default function VolunteersPage() {
     setLoading(true)
     setError('')
     try {
-      const [ws, peopleRows, statusRows, sectionRows, memberRows] = await Promise.all([
+      const [ws, peopleRows, statusRows] = await Promise.all([
         loadVolunteerWorkspace(church.id),
         loadPeople(church.id).catch(() => [] as Person[]),
         loadPeopleStatuses(church.id).catch(() => [] as PeopleStatus[]),
-        loadStructureSections(church.id).catch(() => [] as StructureSection[]),
-        loadStructureMembers(church.id).catch(() => [] as StructureMember[]),
       ])
       setWorkspace(ws)
       setPeople(peopleRows)
       setStatuses(statusRows)
-      setSections(sectionRows)
-      setStructureMembers(memberRows)
     } catch (loadError) {
       setError(errorMessage(loadError))
     } finally {
@@ -112,18 +102,13 @@ export default function VolunteersPage() {
     return map
   }, [people])
 
-  const schedulingSectionIds = useMemo(
-    () => new Set(sections.filter((section) => section.use_for_scheduling).map((section) => section.id)),
-    [sections]
-  )
-
   const volunteerPersonIds = useMemo(() => {
-  const ids = new Set<string>()
-  for (const link of workspace.volunteerTags) {
-    ids.add(link.volunteer_id)
-  }
-  return ids
-}, [workspace.volunteerTags])
+    const ids = new Set<string>()
+    for (const link of workspace.volunteerTags) {
+      ids.add(link.volunteer_id)
+    }
+    return ids
+  }, [workspace.volunteerTags])
 
   const sortedVolunteers = useMemo(() => [...workspace.volunteers].sort((a, b) => a.name.localeCompare(b.name)), [workspace.volunteers])
 
