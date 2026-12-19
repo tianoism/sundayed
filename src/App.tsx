@@ -25,7 +25,6 @@ function App() {
   if (authLoading) return <main className="center-screen"><LoadingIndicator label="Loading Sundayed" /></main>
   if (passwordRecovery) return <ResetPasswordPage />
 
-  // Keep the invite destination through email confirmation, which returns to the configured site URL.
   if (user) {
     const pendingInvite = takePendingInviteReturn()
     if (pendingInvite) return <Navigate to={pendingInvite} replace />
@@ -45,7 +44,8 @@ function App() {
         <Route path="schedule/event/:id" element={<EventAssignmentsPage />} />
         <Route path="schedule/image" element={<ScheduleImagePage />} />
         <Route path="backup" element={<BackupPage />} />
-        <Route path="volunteers" element={<VolunteersPage />} />
+        <Route path="people" element={<VolunteersPage />} />
+        <Route path="volunteers" element={<Navigate to="/people" replace />} />
         <Route path="structure" element={<StructurePage />} />
         <Route path="team" element={<TeamPage />} />
       </Route>
@@ -60,7 +60,7 @@ function pageTitle(pathname: string, recovering: boolean, signedIn: boolean, has
   if (pathname === '/schedule') return 'Schedule · Sundayed'
   if (pathname.startsWith('/schedule/event/')) return 'Event assignments · Sundayed'
   if (pathname === '/schedule/image') return 'Schedule image · Sundayed'
-  if (pathname === '/volunteers') return 'Volunteers · Sundayed'
+  if (pathname === '/people' || pathname === '/volunteers') return 'People · Sundayed'
   if (pathname === '/structure') return 'Structure · Sundayed'
   if (pathname === '/team') return 'Team · Sundayed'
   if (pathname === '/backup') return 'Backup · Sundayed'
@@ -143,7 +143,7 @@ function AuthPage({ mode, enabled }: { mode: 'login' | 'signup'; enabled: boolea
       setSubmitting(false)
     }
   }
-  
+
   return (
     <section className="auth-layout">
       <div className="welcome-panel">
@@ -176,7 +176,7 @@ function AuthPage({ mode, enabled }: { mode: 'login' | 'signup'; enabled: boolea
         </form>
 
         <div className="auth-divider" aria-hidden="true"><span>or</span></div>
-       <Button
+        <Button
           className="secondary-button google-auth-button"
           type="button"
           onClick={handleGoogleSignIn}
@@ -190,7 +190,7 @@ function AuthPage({ mode, enabled }: { mode: 'login' | 'signup'; enabled: boolea
           </svg>
           Continue with Google
         </Button>
-        
+
         {!isSignup && <Link className="forgot-password-link" to="/forgot-password">Forgot password?</Link>}
         <p className="switch-mode">
           {isSignup ? 'Already have an account?' : 'New to Sundayed?'}{' '}
@@ -226,7 +226,6 @@ function ForgotPasswordPage({ enabled }: { enabled: boolean }) {
     try {
       await requestPasswordReset(email)
     } catch {
-      // Keep the response identical so the form does not reveal account existence.
     } finally {
       setSubmitted(true)
       setBusy(false)
@@ -364,38 +363,38 @@ function Onboarding() {
         <div className="onboarding-account"><span>{user?.email}</span><button className="logout-button" type="button" onClick={leaveOnboarding} disabled={signingOut}>{signingOut ? 'Logging out…' : 'Log out'}</button></div>
       </header>
       <div className="onboarding-wrap">
-      <div className="onboarding-intro">
-        <p className="eyebrow"><span className="eyebrow-dot" /> GETTING STARTED</p>
-        <h1>Let’s find your<br /><em>church home.</em></h1>
-        <p>Set up a new church or join your community with an invite.</p>
-      </div>
-      {error && <p className="message error onboarding-error" role="alert">{error}</p>}
-      <div className="onboarding-options">
-        <section className="onboarding-card">
-          <div className="option-number">01</div>
-          <h2>Set up your church</h2>
-          <p>Create a home for your church community.</p>
-          <form className="auth-form" onSubmit={setupChurch}>
-            <label htmlFor="church-name">Church name</label>
-            <input id="church-name" type="text" autoComplete="off" placeholder="e.g. Grace Community Church" value={churchName} onChange={(event) => setChurchName(event.target.value)} maxLength={120} required />
-            <button className="primary-button" type="submit" disabled={pending !== null}>
-              {pending === 'church' ? 'Setting up…' : 'Set up your church'}<DirectionalIcon />
-            </button>
-          </form>
-        </section>
-        <section className="onboarding-card">
-          <div className="option-number">02</div>
-          <h2>I have an invite</h2>
-          <p>Paste the invite link or its token to join.</p>
-          <form className="auth-form" onSubmit={joinWithInvite}>
-            <label htmlFor="invite-link">Invite link or token</label>
-            <input id="invite-link" type="text" autoComplete="off" placeholder="Paste invite link or token" value={inviteText} onChange={(event) => setInviteText(event.target.value)} required />
-            <button className="secondary-button invite-button" type="submit" disabled={pending !== null}>
-              {pending === 'invite' ? 'Joining…' : 'Join with invite'}<DirectionalIcon />
-            </button>
-          </form>
-        </section>
-      </div>
+        <div className="onboarding-intro">
+          <p className="eyebrow"><span className="eyebrow-dot" /> GETTING STARTED</p>
+          <h1>Let’s find your<br /><em>church home.</em></h1>
+          <p>Set up a new church or join your community with an invite.</p>
+        </div>
+        {error && <p className="message error onboarding-error" role="alert">{error}</p>}
+        <div className="onboarding-options">
+          <section className="onboarding-card">
+            <div className="option-number">01</div>
+            <h2>Set up your church</h2>
+            <p>Create a home for your church community.</p>
+            <form className="auth-form" onSubmit={setupChurch}>
+              <label htmlFor="church-name">Church name</label>
+              <input id="church-name" type="text" autoComplete="off" placeholder="e.g. Grace Community Church" value={churchName} onChange={(event) => setChurchName(event.target.value)} maxLength={120} required />
+              <button className="primary-button" type="submit" disabled={pending !== null}>
+                {pending === 'church' ? 'Setting up…' : 'Set up your church'}<DirectionalIcon />
+              </button>
+            </form>
+          </section>
+          <section className="onboarding-card">
+            <div className="option-number">02</div>
+            <h2>I have an invite</h2>
+            <p>Paste the invite link or its token to join.</p>
+            <form className="auth-form" onSubmit={joinWithInvite}>
+              <label htmlFor="invite-link">Invite link or token</label>
+              <input id="invite-link" type="text" autoComplete="off" placeholder="Paste invite link or token" value={inviteText} onChange={(event) => setInviteText(event.target.value)} required />
+              <button className="secondary-button invite-button" type="submit" disabled={pending !== null}>
+                {pending === 'invite' ? 'Joining…' : 'Join with invite'}<DirectionalIcon />
+              </button>
+            </form>
+          </section>
+        </div>
       </div>
     </main>
   )
@@ -466,7 +465,7 @@ function AppShell({ children, churchName, email, role }: { children: React.React
 
   const navItems = [
     { to: '/schedule', label: 'Schedule', icon: <StandardIcon name="schedule" /> },
-    { to: '/volunteers', label: 'Volunteers', icon: <StandardIcon name="users" /> },
+    { to: '/people', label: 'People', icon: <StandardIcon name="users" /> },
     { to: '/structure', label: 'Structure', icon: <StandardIcon name="structure" /> },
     { to: '/team', label: 'Team', icon: <StandardIcon name="person" /> },
     ...(role === 'admin' ? [{ to: '/backup', label: 'Backup', icon: <StandardIcon name="download" /> }] : []),
@@ -515,7 +514,7 @@ const inviteReturnStorageKey = 'sundayed:pending-invite-return'
 
 function savePendingInviteReturn(path: string) {
   if (!extractUuid(path)) return
-  try { window.sessionStorage.setItem(inviteReturnStorageKey, path) } catch { /* Storage may be unavailable in private browsing. */ }
+  try { window.sessionStorage.setItem(inviteReturnStorageKey, path) } catch { }
 }
 
 function takePendingInviteReturn() {
@@ -531,4 +530,3 @@ function takePendingInviteReturn() {
 }
 
 export default App
-
