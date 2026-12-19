@@ -1459,3 +1459,31 @@ html[data-theme="dark"] .duplicate-summary a {
   flex: 0 0 auto;
   justify-content: center;
 }
+
+html[data-theme="dark"] .no-structure-note,
+html[data-theme="dark"] .volunteer-tags-note {
+  background: #222226;
+  border-color: #3f3f46;
+  color: #c8c8d0;
+}
+
+html[data-theme="dark"] .no-structure-note a,
+html[data-theme="dark"] .volunteer-tags-note a {
+  color: #a9d9b3;
+}
+
+html[data-theme="dark"] .volunteer-tags-note > span {
+  color: #f4f4f5;
+}
+
+html[data-theme="dark"] .empty-illustration,
+html[data-theme="dark"] .csv-icon {
+  background: #222226;
+  border-color: #3f3f46;
+  color: #f4f4f5;
+}
+
+html[data-theme="dark"] .empty-illustration i {
+  background: #18181b;
+  border-color: #3f3f46;
+}
