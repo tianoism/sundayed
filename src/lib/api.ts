@@ -283,6 +283,15 @@ export async function reorderMinistrySiblings(churchId: string, first: MinistryN
 }
 
 export async function createExampleStructure(churchId: string) {
+  const existingSections = await loadStructureSections(churchId)
+  const targetSection =
+    existingSections[0] ??
+    await createStructureSection(churchId, {
+      name: 'Ministries & Roles',
+      use_for_scheduling: true,
+      sort_order: 0,
+    })
+
   const plan = [
     { key: 'worship', parent: null, name: 'Worship Team', tag: null },
     { key: 'musicians', parent: 'worship', name: 'Musicians', tag: null },
@@ -338,7 +347,15 @@ export async function createExampleStructure(churchId: string) {
     const siblings = [...structure.nodes, ...resolved.values()].filter((node) => node.parent_id === parentId)
     const sortOrder = siblings.reduce((max, node) => Math.max(max, node.sort_order), -1) + 1
     const tagId = item.tag ? tags.get(formatName(item.tag))!.id : null
-    const created = await createMinistryNode({ church_id: churchId, parent_id: parentId, name: item.name, tag_id: tagId, sort_order: sortOrder })
+    const created = await createMinistryNode({
+      church_id: churchId,
+      parent_id: parentId,
+      name: item.name,
+      tag_id: tagId,
+      sort_order: sortOrder,
+      section_id: targetSection.id,
+      level_label: null,
+    })
     resolved.set(item.key, created)
   }
 }
