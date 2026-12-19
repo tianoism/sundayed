@@ -2,17 +2,20 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import {
   createExampleStructure,
   createMinistryNode,
+  createStructureSection,
   createTag,
   deleteMinistrySubtree,
   deleteTag,
   loadStructure,
+  loadStructureSections,
   renameMinistryNode,
   renameTag,
   reorderMinistrySiblings,
   setMinistryNodeTag,
+  updateStructureSection,
 } from '../lib/api'
 import { errorMessage, useAuth } from '../lib/AuthContext'
-import type { ChurchTag, MinistryNode, StructureData } from '../lib/types'
+import type { ChurchTag, MinistryNode, StructureData, StructureSection } from '../lib/types'
 import { structureLevel } from '../lib/structureLevel'
 import { formatName, hasDuplicateName, nameKey } from '../lib/formatName'
 import { duplicateNameMessage } from '../lib/nameErrors'
@@ -22,6 +25,8 @@ import { expandableNodeIds, reconcileExpandedNodes } from '../lib/structureExpan
 export default function StructurePage() {
   const { church, role } = useAuth()
   const [data, setData] = useState<StructureData>({ tags: [], nodes: [] })
+  const [sections, setSections] = useState<StructureSection[]>([])
+  const [activeSectionId, setActiveSectionId] = useState<string>('')
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -29,7 +34,10 @@ export default function StructurePage() {
   const [notice, setNotice] = useState('')
   const noticeTimer = useRef<number | null>(null)
   const [tagName, setTagName] = useState('')
-  const [addingMinistry, setAddingMinistry] = useState(false)
+  const [addingRoot, setAddingRoot] = useState(false)
+  const [addingSection, setAddingSection] = useState(false)
+  const [editingSectionId, setEditingSectionId] = useState<string | null>(null)
+  const [editSectionName, setEditSectionName] = useState('')
   const tagDuplicate = hasDuplicateName(tagName, data.tags)
 
   const isAdmin = role === 'admin'
@@ -38,8 +46,16 @@ export default function StructurePage() {
     setLoading(true)
     setError('')
     try {
-      const next = await loadStructure(church.id)
+      const [next, nextSections] = await Promise.all([
+        loadStructure(church.id),
+        loadStructureSections(church.id).catch(() => [] as StructureSection[]),
+      ])
       setData(next)
+      setSections(nextSections)
+      setActiveSectionId((current) => {
+        if (current && nextSections.some((section) => section.id === current)) return current
+        return nextSections[0]?.id ?? ''
+      })
       setExpanded((current) => reconcileExpandedNodes(current, next.nodes))
     } catch (loadError) {
       setError(errorMessage(loadError))
@@ -49,7 +65,6 @@ export default function StructurePage() {
   }, [church])
 
   useEffect(() => { void refresh() }, [refresh])
-
   useEffect(() => () => { if (noticeTimer.current !== null) window.clearTimeout(noticeTimer.current) }, [])
 
   function announceAdded(message: string) {
@@ -66,7 +81,6 @@ export default function StructurePage() {
       await refresh()
       return true
     } catch (mutationError) {
-      // Keep the last loaded tree so a partially completed example can be retried safely.
       setError(errorMessage(mutationError))
       return false
     } finally {
@@ -74,26 +88,95 @@ export default function StructurePage() {
     }
   }
 
+  const activeSection = useMemo(
+    () => sections.find((section) => section.id === activeSectionId) ?? sections[0] ?? null,
+    [sections, activeSectionId]
+  )
+
+  const visibleNodes = useMemo(() => {
+    if (!activeSection) return data.nodes
+    const isFirstSection = sections[0]?.id === activeSection.id
+    return data.nodes.filter((node) => {
+      if (node.section_id === activeSection.id) return true
+      if (!node.section_id && isFirstSection) return true
+      return false
+    })
+  }, [data.nodes, sections, activeSection])
+
+  async function handleCreateSection(name: string, useForScheduling: boolean) {
+    if (!church) return
+    const cleanName = formatName(name)
+    if (!cleanName || hasDuplicateName(cleanName, sections)) return
+    const nextOrder = sections.reduce((max, section) => Math.max(max, section.sort_order), -1) + 1
+    let createdId = ''
+    const saved = await mutate(async () => {
+      const created = await createStructureSection(church.id, {
+        name: cleanName,
+        use_for_scheduling: useForScheduling,
+        sort_order: nextOrder,
+      })
+      createdId = created.id
+      setAddingSection(false)
+    })
+    if (saved && createdId) {
+      setActiveSectionId(createdId)
+      announceAdded(`Added section ${cleanName}`)
+    }
+  }
+
+  async function handleRenameSection(section: StructureSection, name: string) {
+    if (!church) return
+    const cleanName = formatName(name)
+    if (!cleanName || hasDuplicateName(cleanName, sections, section.id)) return
+    const saved = await mutate(async () => {
+      await updateStructureSection(church.id, section.id, { name: cleanName })
+      setEditingSectionId(null)
+    })
+    if (saved) announceAdded(`Renamed section to ${cleanName}`)
+  }
+
+  async function handleToggleScheduling(section: StructureSection) {
+    if (!church) return
+    const nextValue = !section.use_for_scheduling
+    const saved = await mutate(async () => {
+      await updateStructureSection(church.id, section.id, { use_for_scheduling: nextValue })
+    })
+    if (saved) {
+      announceAdded(
+        nextValue
+          ? `${section.name} is now used for scheduling`
+          : `${section.name} removed from scheduling`
+      )
+    }
+  }
+
   async function addTag(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!church) return
     const name = formatName(tagName)
-    if (!name) return
-    if (hasDuplicateName(name, data.tags)) return
+    if (!name || hasDuplicateName(name, data.tags)) return
     await mutate(async () => {
       await createTag(church.id, name)
       setTagName('')
     })
   }
 
-  async function addMinistry(name: string) {
+  async function addRootNode(name: string, levelLabel: string) {
     if (!church) return
     const cleanName = formatName(name)
     if (hasDuplicateName(cleanName, data.nodes)) return
-    const nextOrder = data.nodes.filter((node) => node.parent_id === null).reduce((max, node) => Math.max(max, node.sort_order), -1) + 1
+    const nextOrder = visibleNodes.filter((node) => node.parent_id === null).reduce((max, node) => Math.max(max, node.sort_order), -1) + 1
     const added = await mutate(async () => {
-      await createMinistryNode({ church_id: church.id, parent_id: null, name: cleanName, tag_id: null, sort_order: nextOrder })
-      setAddingMinistry(false)
+      await createMinistryNode({
+        church_id: church.id,
+        parent_id: null,
+        name: cleanName,
+        tag_id: null,
+        sort_order: nextOrder,
+        section_id: activeSection?.id,
+        level_label: levelLabel.trim() || null,
+      })
+      setAddingRoot(false)
     })
     if (added) announceAdded(`Added ${cleanName}`)
   }
@@ -115,14 +198,22 @@ export default function StructurePage() {
     return mutate(async () => { await deleteTag(church.id, tag) })
   }
 
-  async function handleCreateChild(parent: MinistryNode, name: string, tagId: string | null): Promise<boolean> {
+  async function handleCreateChild(parent: MinistryNode, name: string, tagId: string | null, levelLabel: string): Promise<boolean> {
     if (!church) return false
     const cleanName = formatName(name)
     if (hasDuplicateName(cleanName, data.nodes)) return false
     const siblings = data.nodes.filter((node) => node.parent_id === parent.id)
     const nextOrder = siblings.reduce((max, node) => Math.max(max, node.sort_order), -1) + 1
     const added = await mutate(async () => {
-      await createMinistryNode({ church_id: church.id, parent_id: parent.id, name: cleanName, tag_id: tagId, sort_order: nextOrder })
+      await createMinistryNode({
+        church_id: church.id,
+        parent_id: parent.id,
+        name: cleanName,
+        tag_id: tagId,
+        sort_order: nextOrder,
+        section_id: parent.section_id ?? activeSection?.id,
+        level_label: levelLabel.trim() || null,
+      })
     })
     if (added) announceAdded(`Added ${cleanName} under ${parent.name}`)
     return added
@@ -139,13 +230,22 @@ export default function StructurePage() {
       seen.add(key)
       return false
     })
-    if (collisions.length) { setError(`These role names are already used: ${[...new Set(collisions)].join(', ')}.`); return false }
+    if (collisions.length) {
+      setError(`These role names are already used: ${[...new Set(collisions)].join(', ')}.`)
+      return false
+    }
     const siblings = data.nodes.filter((node) => node.parent_id === parent.id)
     const firstOrder = siblings.reduce((max, node) => Math.max(max, node.sort_order), -1) + 1
     const added = await mutate(async () => {
       for (let index = 0; index < count; index += 1) {
-        const name = names[index]
-        await createMinistryNode({ church_id: church.id, parent_id: parent.id, name, tag_id: tagId, sort_order: firstOrder + index })
+        await createMinistryNode({
+          church_id: church.id,
+          parent_id: parent.id,
+          name: names[index],
+          tag_id: tagId,
+          sort_order: firstOrder + index,
+          section_id: parent.section_id ?? activeSection?.id,
+        })
       }
     })
     if (added) announceAdded(`Added ${names.join(', ')} under ${parent.name}`)
@@ -174,10 +274,10 @@ export default function StructurePage() {
     return mutate(async () => { await reorderMinistrySiblings(church.id, first, second) })
   }
 
-  const roots = useMemo(() => data.nodes.filter((node) => node.parent_id === null).sort(bySort), [data.nodes])
+  const roots = useMemo(() => visibleNodes.filter((node) => node.parent_id === null).sort(bySort), [visibleNodes])
   const childrenByParent = useMemo(() => {
     const map = new Map<string, MinistryNode[]>()
-    for (const node of data.nodes) {
+    for (const node of visibleNodes) {
       if (node.parent_id === null) continue
       const siblings = map.get(node.parent_id) ?? []
       siblings.push(node)
@@ -185,43 +285,253 @@ export default function StructurePage() {
     }
     for (const siblings of map.values()) siblings.sort(bySort)
     return map
-  }, [data.nodes])
+  }, [visibleNodes])
 
-  if (loading && data.tags.length === 0 && data.nodes.length === 0) return <section className="structure-loading"><span className="loading-mark"><StandardIcon name="sparkles" /></span><p>Loading your church structure…</p></section>
+  if (loading && data.tags.length === 0 && data.nodes.length === 0) {
+    return (
+      <section className="structure-loading">
+        <span className="loading-mark"><StandardIcon name="sparkles" /></span>
+        <p>Loading your church structure…</p>
+      </section>
+    )
+  }
 
   return (
     <section className="structure-page">
       <div className="structure-heading">
-        <div><p className="eyebrow"><span className="eyebrow-dot" /> CHURCH SETUP</p><h1>Structure</h1><p className="structure-subtitle">Shape your ministries and the roles that serve within them.</p></div>
-        {data.nodes.length > 0 && <div className="structure-heading-actions"><button className="secondary-button" type="button" onClick={() => setExpanded(expandableNodeIds(data.nodes))} disabled={busy}>Expand all</button><button className="secondary-button" type="button" onClick={() => setExpanded(new Set())} disabled={busy}>Collapse all</button>{isAdmin && <button className="primary-button heading-action" type="button" onClick={() => setAddingMinistry((open) => !open)} disabled={busy}>+ Add ministry</button>}</div>}
+        <div>
+          <p className="eyebrow"><span className="eyebrow-dot" /> CHURCH SETUP</p>
+          <h1>Structure</h1>
+          <p className="structure-subtitle">Customize your sections, hierarchy levels, and scheduling roles.</p>
+        </div>
+        <div className="structure-heading-actions">
+          {visibleNodes.length > 0 && (
+            <>
+              <button className="secondary-button" type="button" onClick={() => setExpanded(expandableNodeIds(visibleNodes))} disabled={busy}>Expand all</button>
+              <button className="secondary-button" type="button" onClick={() => setExpanded(new Set())} disabled={busy}>Collapse all</button>
+            </>
+          )}
+          {isAdmin && (
+            <button className="secondary-button" type="button" onClick={() => setAddingSection((open) => !open)} disabled={busy}>+ Add section</button>
+          )}
+          {isAdmin && (
+            <button className="primary-button heading-action" type="button" onClick={() => setAddingRoot((open) => !open)} disabled={busy}>+ Add item</button>
+          )}
+        </div>
       </div>
-      {notice && <p className="message success structure-added-notice" role="status" aria-live="polite">{notice}</p>}
 
+      {notice && <p className="message success structure-added-notice" role="status" aria-live="polite">{notice}</p>}
       {!isAdmin && <div className="readonly-note"><StandardIcon name="eye" /> You can view your church structure. Only admins can make changes.</div>}
-      {error && <div className="message error structure-error" role="alert"><span>{error}</span><button type="button" className="inline-retry" onClick={() => void refresh()} disabled={loading}>Reload</button></div>}
+      {error && (
+        <div className="message error structure-error" role="alert">
+          <span>{error}</span>
+          <button type="button" className="inline-retry" onClick={() => void refresh()} disabled={loading}>Reload</button>
+        </div>
+      )}
+
+      {addingSection && isAdmin && (
+        <AddSectionForm
+          sections={sections}
+          disabled={busy}
+          onCancel={() => setAddingSection(false)}
+          onSubmit={handleCreateSection}
+        />
+      )}
+
+      {sections.length > 0 && (
+        <div className="volunteer-filters" role="tablist" aria-label="Structure sections">
+          {sections.map((section) => {
+            const isActive = activeSection?.id === section.id
+            return (
+              <button
+                key={section.id}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                className={isActive ? 'primary-button' : 'secondary-button'}
+                onClick={() => setActiveSectionId(section.id)}
+              >
+                {section.name}{section.use_for_scheduling ? ' · Scheduling' : ''}
+              </button>
+            )
+          })}
+        </div>
+      )}
 
       <div className="structure-layout">
-        <TagsPanel tags={data.tags} nodes={data.nodes} isAdmin={isAdmin} busy={busy} tagName={tagName} setTagName={setTagName} tagDuplicate={tagDuplicate} onAdd={addTag} onRename={handleRenameTag} onDelete={handleDeleteTag} />
+        <TagsPanel
+          tags={data.tags}
+          nodes={data.nodes}
+          isAdmin={isAdmin}
+          busy={busy}
+          tagName={tagName}
+          setTagName={setTagName}
+          tagDuplicate={tagDuplicate}
+          onAdd={addTag}
+          onRename={handleRenameTag}
+          onDelete={handleDeleteTag}
+        />
+
         <section className="editor-panel">
-          <div className="panel-heading"><div><p className="eyebrow">MINISTRIES &amp; ROLES</p><h2>Church structure</h2></div><span className="count-label">{busy ? 'Saving…' : `${data.nodes.length} ${data.nodes.length === 1 ? 'item' : 'items'}`}</span></div>
+          <div className="panel-heading">
+            <div>
+              <p className="eyebrow">{activeSection ? activeSection.name.toUpperCase() : 'CHURCH STRUCTURE'}</p>
+              {activeSection && editingSectionId === activeSection.id && isAdmin ? (
+                <form
+                  className="tag-edit-form"
+                  onSubmit={(event) => {
+                    event.preventDefault()
+                    void handleRenameSection(activeSection, editSectionName)
+                  }}
+                >
+                  <input
+                    autoComplete="off"
+                    aria-label="Section name"
+                    value={editSectionName}
+                    onChange={(event) => setEditSectionName(event.target.value)}
+                    onBlur={(event) => setEditSectionName(formatName(event.target.value))}
+                    maxLength={80}
+                    required
+                    autoFocus
+                  />
+                  <button type="submit" aria-label="Save section name" disabled={busy || hasDuplicateName(editSectionName, sections, activeSection.id)}><StandardIcon name="check" /></button>
+                  <button type="button" aria-label="Cancel rename" onClick={() => setEditingSectionId(null)}><StandardIcon name="close" /></button>
+                </form>
+              ) : (
+                <h2>{activeSection ? activeSection.name : 'Church structure'}</h2>
+              )}
+            </div>
+            <div className="node-actions">
+              {activeSection && isAdmin && (
+                <>
+                  <label className="active-toggle">
+                    <input
+                      type="checkbox"
+                      checked={activeSection.use_for_scheduling}
+                      disabled={busy}
+                      onChange={() => void handleToggleScheduling(activeSection)}
+                    />
+                    <span className="toggle-track" />
+                    <span>Use for scheduling</span>
+                  </label>
+                  <button
+                    type="button"
+                    className="node-icon-button"
+                    aria-label={`Rename ${activeSection.name}`}
+                    title="Rename section"
+                    disabled={busy}
+                    onClick={() => {
+                      setEditingSectionId(activeSection.id)
+                      setEditSectionName(activeSection.name)
+                    }}
+                  >
+                    <StandardIcon name="edit" />
+                  </button>
+                </>
+              )}
+              <span className="count-label">{busy ? 'Saving…' : `${visibleNodes.length} ${visibleNodes.length === 1 ? 'item' : 'items'}`}</span>
+            </div>
+          </div>
 
-          {addingMinistry && isAdmin && <AddMinistryForm nodes={data.nodes} disabled={busy} onCancel={() => setAddingMinistry(false)} onSubmit={addMinistry} />}
+          {addingRoot && isAdmin && (
+            <AddRootForm
+              nodes={data.nodes}
+              disabled={busy}
+              onCancel={() => setAddingRoot(false)}
+              onSubmit={addRootNode}
+            />
+          )}
 
-          {data.nodes.length === 0 && !error ? (
+          {visibleNodes.length === 0 && !error ? (
             <div className="structure-empty">
               <div className="empty-illustration" aria-hidden="true"><span>⌘</span><i /><i /><i /></div>
-              <h3>Your structure starts here</h3>
-              <p>Add a ministry and build it out, or use a ready-made example.</p>
-              {isAdmin && <div className="empty-actions"><button className="primary-button" type="button" onClick={() => setAddingMinistry(true)} disabled={busy}>Add your first ministry <DirectionalIcon /></button><button className="secondary-button" type="button" onClick={() => void startExample()} disabled={busy}>{busy ? 'Creating example…' : 'Start with an example'}<DirectionalIcon /></button></div>}
+              <h3>{activeSection ? `${activeSection.name} is empty` : 'Your structure starts here'}</h3>
+              <p>Add an item and build out your own levels, or start with a sample structure.</p>
+              {isAdmin && (
+                <div className="empty-actions">
+                  <button className="primary-button" type="button" onClick={() => setAddingRoot(true)} disabled={busy}>Add your first item <DirectionalIcon /></button>
+                  {data.nodes.length === 0 && (
+                    <button className="secondary-button" type="button" onClick={() => void startExample()} disabled={busy}>{busy ? 'Creating example…' : 'Start with an example'}<DirectionalIcon /></button>
+                  )}
+                </div>
+              )}
             </div>
-          ) : data.nodes.length > 0 ? (
+          ) : visibleNodes.length > 0 ? (
             <div className="tree-list">
-              {roots.map((node, index) => <TreeNode key={node.id} node={node} depth={0} siblings={roots} siblingIndex={index} nodes={data.nodes} childrenByParent={childrenByParent} tags={data.tags} isAdmin={isAdmin} busy={busy} expanded={expanded} onToggle={(id) => setExpanded((current) => toggleSet(current, id))} onRename={handleNodeRename} onTagChange={handleTagChange} onCreateChild={handleCreateChild} onAddSlots={handleAddSlots} onDelete={handleDeleteNode} onMove={handleMove} />)}
+              {roots.map((node, index) => (
+                <TreeNode
+                  key={node.id}
+                  node={node}
+                  depth={0}
+                  siblings={roots}
+                  siblingIndex={index}
+                  nodes={visibleNodes}
+                  allNodes={data.nodes}
+                  childrenByParent={childrenByParent}
+                  tags={data.tags}
+                  isAdmin={isAdmin}
+                  busy={busy}
+                  expanded={expanded}
+                  onToggle={(id) => setExpanded((current) => toggleSet(current, id))}
+                  onRename={handleNodeRename}
+                  onTagChange={handleTagChange}
+                  onCreateChild={handleCreateChild}
+                  onAddSlots={handleAddSlots}
+                  onDelete={handleDeleteNode}
+                  onMove={handleMove}
+                />
+              ))}
             </div>
           ) : null}
         </section>
       </div>
     </section>
+  )
+}
+
+function AddSectionForm({ sections, disabled, onCancel, onSubmit }: {
+  sections: StructureSection[]
+  disabled: boolean
+  onCancel: () => void
+  onSubmit: (name: string, useForScheduling: boolean) => Promise<void>
+}) {
+  const [name, setName] = useState('')
+  const [useForScheduling, setUseForScheduling] = useState(false)
+  const duplicate = hasDuplicateName(name, sections)
+  return (
+    <form
+      className="add-ministry-form"
+      onSubmit={(event) => {
+        event.preventDefault()
+        const clean = formatName(name)
+        if (clean && !duplicate) void onSubmit(clean, useForScheduling)
+      }}
+    >
+      <label htmlFor="new-section">Section name</label>
+      <input
+        id="new-section"
+        autoComplete="off"
+        value={name}
+        onChange={(event) => setName(event.target.value)}
+        onBlur={(event) => setName(formatName(event.target.value))}
+        maxLength={80}
+        placeholder="e.g. Departments, Small Groups, Leadership"
+        required
+        autoFocus
+      />
+      <label className="active-toggle">
+        <input
+          type="checkbox"
+          checked={useForScheduling}
+          onChange={(event) => setUseForScheduling(event.target.checked)}
+        />
+        <span className="toggle-track" />
+        <span>Use for scheduling</span>
+      </label>
+      {duplicate && <p className="inline-field-error" role="status">{duplicateNameMessage('structure', name)}</p>}
+      <button className="primary-button" type="submit" disabled={disabled || !name.trim() || duplicate}>Add section</button>
+      <button className="cancel-button" type="button" onClick={onCancel} disabled={disabled}>Cancel</button>
+    </form>
   )
 }
 
@@ -235,41 +545,89 @@ function TagsPanel({ tags, nodes, isAdmin, busy, tagName, setTagName, tagDuplica
 
   return (
     <section className="tags-panel">
-      <div className="panel-heading"><div><p className="eyebrow">VOLUNTEER SKILLS</p><h2>Tags</h2></div><span className="count-label">{tags.length}</span></div>
-      <p className="panel-description">Tags identify which volunteers can fill each role.</p>
-      {isAdmin && <form className="tag-add-form" onSubmit={onAdd}><label className="sr-only" htmlFor="new-tag">New tag name</label><input id="new-tag" autoComplete="off" value={tagName} onChange={(event) => setTagName(event.target.value)} onBlur={(event) => setTagName(formatName(event.target.value))} placeholder="Add a tag…" maxLength={60} required disabled={busy} /><button type="submit" aria-label="Add tag" disabled={busy || !tagName.trim() || tagDuplicate}>+</button>{tagDuplicate && <p className="inline-field-error" role="status">{duplicateNameMessage('tag', tagName)}</p>}</form>}
-      {tags.length === 0 ? <p className="tags-empty">No tags yet.</p> : <ul className="tag-list">{tags.map((tag) => {
-        const slots = nodes.filter((node) => node.tag_id === tag.id).length
-        const isEditing = editingId === tag.id
-        const isConfirming = confirmDeleteId === tag.id
-        const duplicate = hasDuplicateName(editName, tags, tag.id)
-        return <li key={tag.id} className="tag-row">
-          {isEditing && isAdmin ? <form className="tag-edit-form" onSubmit={(event) => { event.preventDefault(); void onRename(tag, formatName(editName)).then((saved) => { if (saved) setEditingId(null) }) }}><input autoComplete="off" aria-label={`Rename ${tag.name}`} value={editName} onChange={(event) => setEditName(event.target.value)} onBlur={(event) => setEditName(formatName(event.target.value))} maxLength={60} required autoFocus /><button type="submit" aria-label="Save tag name" disabled={busy || duplicate}><StandardIcon name="check" /></button><button type="button" aria-label="Cancel rename" onClick={() => setEditingId(null)}><StandardIcon name="close" /></button>{duplicate && <p className="inline-field-error" role="status">{duplicateNameMessage('tag', editName)}</p>}</form> : <><span className="tag-dot" /><span className="tag-name">{tag.name}</span><span className="tag-usage">{slots}</span>{isAdmin && <div className="tag-actions"><button type="button" aria-label={`Rename ${tag.name}`} title="Rename tag" onClick={() => { setEditingId(tag.id); setEditName(tag.name); setConfirmDeleteId(null) }} disabled={busy}><StandardIcon name="edit" /></button><button type="button" aria-label={`Delete ${tag.name}`} title="Delete tag" onClick={() => { setConfirmDeleteId(tag.id); setEditingId(null) }} disabled={busy}><StandardIcon name="close" /></button></div>}</>}
-          {isConfirming && isAdmin && <div className="confirm-inline"><p>Delete <strong>{tag.name}</strong>? Roles using it will lose their tag.</p><div><button type="button" className="danger-button" onClick={() => void onDelete(tag).then((deleted) => { if (deleted) setConfirmDeleteId(null) })} disabled={busy}>Delete tag</button><button type="button" className="cancel-button" onClick={() => setConfirmDeleteId(null)} disabled={busy}>Cancel</button></div></div>}
-        </li>
-      })}</ul>}
+      <div className="panel-heading"><div><p className="eyebrow">SCHEDULING SKILLS</p><h2>Tags</h2></div><span className="count-label">{tags.length}</span></div>
+      <p className="panel-description">Tags identify which people can fill roles in scheduling-enabled sections.</p>
+      {isAdmin && (
+        <form className="tag-add-form" onSubmit={onAdd}>
+          <label className="sr-only" htmlFor="new-tag">New tag name</label>
+          <input id="new-tag" autoComplete="off" value={tagName} onChange={(event) => setTagName(event.target.value)} onBlur={(event) => setTagName(formatName(event.target.value))} placeholder="Add a tag…" maxLength={60} required disabled={busy} />
+          <button type="submit" aria-label="Add tag" disabled={busy || !tagName.trim() || tagDuplicate}>+</button>
+          {tagDuplicate && <p className="inline-field-error" role="status">{duplicateNameMessage('tag', tagName)}</p>}
+        </form>
+      )}
+      {tags.length === 0 ? <p className="tags-empty">No tags yet.</p> : (
+        <ul className="tag-list">
+          {tags.map((tag) => {
+            const slots = nodes.filter((node) => node.tag_id === tag.id).length
+            const isEditing = editingId === tag.id
+            const isConfirming = confirmDeleteId === tag.id
+            const duplicate = hasDuplicateName(editName, tags, tag.id)
+            return (
+              <li key={tag.id} className="tag-row">
+                {isEditing && isAdmin ? (
+                  <form className="tag-edit-form" onSubmit={(event) => { event.preventDefault(); void onRename(tag, formatName(editName)).then((saved) => { if (saved) setEditingId(null) }) }}>
+                    <input autoComplete="off" aria-label={`Rename ${tag.name}`} value={editName} onChange={(event) => setEditName(event.target.value)} onBlur={(event) => setEditName(formatName(event.target.value))} maxLength={60} required autoFocus />
+                    <button type="submit" aria-label="Save tag name" disabled={busy || duplicate}><StandardIcon name="check" /></button>
+                    <button type="button" aria-label="Cancel rename" onClick={() => setEditingId(null)}><StandardIcon name="close" /></button>
+                    {duplicate && <p className="inline-field-error" role="status">{duplicateNameMessage('tag', editName)}</p>}
+                  </form>
+                ) : (
+                  <>
+                    <span className="tag-dot" />
+                    <span className="tag-name">{tag.name}</span>
+                    <span className="tag-usage">{slots}</span>
+                    {isAdmin && (
+                      <div className="tag-actions">
+                        <button type="button" aria-label={`Rename ${tag.name}`} title="Rename tag" onClick={() => { setEditingId(tag.id); setEditName(tag.name); setConfirmDeleteId(null) }} disabled={busy}><StandardIcon name="edit" /></button>
+                        <button type="button" aria-label={`Delete ${tag.name}`} title="Delete tag" onClick={() => { setConfirmDeleteId(tag.id); setEditingId(null) }} disabled={busy}><StandardIcon name="close" /></button>
+                      </div>
+                    )}
+                  </>
+                )}
+                {isConfirming && isAdmin && (
+                  <div className="confirm-inline">
+                    <p>Delete <strong>{tag.name}</strong>? Roles using it will lose their tag.</p>
+                    <div>
+                      <button type="button" className="danger-button" onClick={() => void onDelete(tag).then((deleted) => { if (deleted) setConfirmDeleteId(null) })} disabled={busy}>Delete tag</button>
+                      <button type="button" className="cancel-button" onClick={() => setConfirmDeleteId(null)} disabled={busy}>Cancel</button>
+                    </div>
+                  </div>
+                )}
+              </li>
+            )
+          })}
+        </ul>
+      )}
       {isAdmin && <p className="tag-footnote">{tags.length === 1 ? '1 tag' : `${tags.length} tags`} in your church</p>}
     </section>
   )
 }
 
-function AddMinistryForm({ nodes, disabled, onCancel, onSubmit }: { nodes: MinistryNode[]; disabled: boolean; onCancel: () => void; onSubmit: (name: string) => Promise<void> }) {
+function AddRootForm({ nodes, disabled, onCancel, onSubmit }: { nodes: MinistryNode[]; disabled: boolean; onCancel: () => void; onSubmit: (name: string, levelLabel: string) => Promise<void> }) {
   const [name, setName] = useState('')
+  const [levelLabel, setLevelLabel] = useState('')
   const duplicate = hasDuplicateName(name, nodes)
-  return <form className="add-ministry-form" onSubmit={(event) => { event.preventDefault(); const clean = formatName(name); if (clean && !duplicate) void onSubmit(clean) }}>
-    <label htmlFor="new-ministry">Ministry name</label>
-    <input id="new-ministry" autoComplete="off" value={name} onChange={(event) => setName(event.target.value)} onBlur={(event) => setName(formatName(event.target.value))} maxLength={100} placeholder="e.g. Worship Team" required autoFocus />
-    {duplicate && <p className="inline-field-error" role="status">{duplicateNameMessage('structure', name)}</p>}
-    <button className="primary-button" type="submit" disabled={disabled || !name.trim() || duplicate}>Add ministry</button><button className="cancel-button" type="button" onClick={onCancel} disabled={disabled}>Cancel</button>
-  </form>
+  return (
+    <form className="add-ministry-form" onSubmit={(event) => { event.preventDefault(); const clean = formatName(name); if (clean && !duplicate) void onSubmit(clean, levelLabel) }}>
+      <label htmlFor="new-root-name">Name</label>
+      <input id="new-root-name" autoComplete="off" value={name} onChange={(event) => setName(event.target.value)} onBlur={(event) => setName(formatName(event.target.value))} maxLength={100} placeholder="e.g. Worship Team, Board, Small Groups" required autoFocus />
+      <label htmlFor="new-root-level">Level label (optional)</label>
+      <input id="new-root-level" autoComplete="off" value={levelLabel} onChange={(event) => setLevelLabel(event.target.value)} maxLength={40} placeholder="e.g. Department, Ministry, Group" />
+      {duplicate && <p className="inline-field-error" role="status">{duplicateNameMessage('structure', name)}</p>}
+      <button className="primary-button" type="submit" disabled={disabled || !name.trim() || duplicate}>Add item</button>
+      <button className="cancel-button" type="button" onClick={onCancel} disabled={disabled}>Cancel</button>
+    </form>
+  )
 }
-function TreeNode({ node, depth, siblings, siblingIndex, nodes, childrenByParent, tags, isAdmin, busy, expanded, onToggle, onRename, onTagChange, onCreateChild, onAddSlots, onDelete, onMove }: {
-  node: MinistryNode; depth: number; siblings: MinistryNode[]; siblingIndex: number; nodes: MinistryNode[]; childrenByParent: Map<string, MinistryNode[]>; tags: ChurchTag[]; isAdmin: boolean; busy: boolean; expanded: Set<string>; onToggle: (id: string) => void
-  onRename: (node: MinistryNode, name: string) => Promise<boolean>; onTagChange: (node: MinistryNode, tagId: string | null) => Promise<boolean>; onCreateChild: (node: MinistryNode, name: string, tagId: string | null) => Promise<boolean>; onAddSlots: (node: MinistryNode, baseName: string, count: number, tagId: string) => Promise<boolean>; onDelete: (node: MinistryNode) => Promise<boolean>; onMove: (first: MinistryNode, second: MinistryNode) => Promise<boolean>
+
+function TreeNode({ node, depth, siblings, siblingIndex, nodes, allNodes, childrenByParent, tags, isAdmin, busy, expanded, onToggle, onRename, onTagChange, onCreateChild, onAddSlots, onDelete, onMove }: {
+  node: MinistryNode; depth: number; siblings: MinistryNode[]; siblingIndex: number; nodes: MinistryNode[]; allNodes: MinistryNode[]; childrenByParent: Map<string, MinistryNode[]>; tags: ChurchTag[]; isAdmin: boolean; busy: boolean; expanded: Set<string>; onToggle: (id: string) => void
+  onRename: (node: MinistryNode, name: string) => Promise<boolean>; onTagChange: (node: MinistryNode, tagId: string | null) => Promise<boolean>; onCreateChild: (node: MinistryNode, name: string, tagId: string | null, levelLabel: string) => Promise<boolean>; onAddSlots: (node: MinistryNode, baseName: string, count: number, tagId: string) => Promise<boolean>; onDelete: (node: MinistryNode) => Promise<boolean>; onMove: (first: MinistryNode, second: MinistryNode) => Promise<boolean>
 }) {
   const children = childrenByParent.get(node.id) ?? []
   const isSlot = node.tag_id !== null
-  const level = structureLevel(node)
+  const fallbackLevel = structureLevel(node)
+  const levelLabel = node.level_label?.trim() || fallbackLevel
   const isExpanded = expanded.has(node.id)
   const [editing, setEditing] = useState(false)
   const [editName, setEditName] = useState(node.name)
@@ -281,7 +639,7 @@ function TreeNode({ node, depth, siblings, siblingIndex, nodes, childrenByParent
   const moreButtonRef = useRef<HTMLButtonElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
   const subtreeCount = countSubtree(node.id, nodes)
-  const renameDuplicate = hasDuplicateName(editName, nodes, node.id)
+  const renameDuplicate = hasDuplicateName(editName, allNodes, node.id)
 
   function closeMenu(returnFocus = false) {
     const trigger = openMenu === 'add' ? addButtonRef.current : moreButtonRef.current
@@ -334,50 +692,133 @@ function TreeNode({ node, depth, siblings, siblingIndex, nodes, childrenByParent
     items[nextIndex].focus()
   }
 
-  return <div className="tree-branch">
-    <div className={`tree-row ${isSlot ? 'tree-slot' : 'tree-group'}`} style={{ '--tree-indent': `${Math.min(depth, 4) * 12}px` } as React.CSSProperties}>
-      <div className="tree-main">
-        <button type="button" className={`tree-expander ${children.length ? '' : 'tree-expander-empty'}`} aria-label={`${isExpanded ? 'Collapse' : 'Expand'} ${node.name}`} aria-expanded={children.length ? isExpanded : undefined} onClick={() => children.length && onToggle(node.id)} disabled={!children.length}>
-          {children.length ? <DirectionalIcon direction={isExpanded ? 'down' : 'next'} /> : <span />}
-        </button>
-        {editing && isAdmin ? <form className="tree-rename-form" onSubmit={(event) => void saveRename(event)}><input autoComplete="off" aria-label={`Rename ${node.name}`} value={editName} onChange={(event) => setEditName(event.target.value)} onBlur={(event) => setEditName(formatName(event.target.value))} maxLength={100} required autoFocus /><button type="submit" aria-label="Save node name" title="Save name" disabled={busy || renameDuplicate}><StandardIcon name="check" /></button><button type="button" aria-label="Cancel rename" title="Cancel rename" onClick={() => { setEditing(false); setEditName(node.name) }}><StandardIcon name="close" /></button></form> : <span className="tree-name" title={node.name}>{node.name}</span>}
-        <span className={`structure-level-pill level-${level.toLowerCase()}`}>{level}</span>
-        {isSlot ? <select className="node-tag-select" aria-label={`Change ${node.name} tag`} title={`Tag: ${tags.find((tag) => tag.id === node.tag_id)?.name ?? 'Tag unavailable'}`} value={node.tag_id ?? ''} disabled={!isAdmin || busy} onChange={(event) => void onTagChange(node, event.target.value || null)}><option value="">{node.tag_id ? 'Clear tag' : 'Choose a tag'}</option>{tags.map((tag) => <option key={tag.id} value={tag.id}>{tag.name}</option>)}</select> : null}
-        {!isSlot && depth > 0 && children.length === 0 && isAdmin && tags.length > 0 && <select className="node-tag-select" aria-label={`Choose a tag to make ${node.name} a role`} title="Choose a tag to make this branch a role" value="" disabled={busy} onChange={(event) => { if (event.target.value) void onTagChange(node, event.target.value) }}><option value="">Choose a tag</option>{tags.map((tag) => <option key={tag.id} value={tag.id}>{tag.name}</option>)}</select>}
-      </div>
-      {isAdmin && <div className="node-actions">
-        {!isSlot && <div className="node-menu-wrap">
-          <button ref={addButtonRef} type="button" className="node-icon-button node-add-button" aria-label={`Add under ${node.name}`} aria-haspopup="menu" aria-expanded={openMenu === 'add'} title={depth === 0 ? 'Add branch' : 'Add role or sub-branch'} onClick={() => setOpenMenu((menu) => menu === 'add' ? null : 'add')} disabled={busy}>Add <DirectionalIcon direction="down" size={16} /></button>
-          {openMenu === 'add' && <div className="node-action-menu" role="menu" ref={menuRef} onKeyDown={handleMenuKeyDown}>
-            {depth === 0 ? <button type="button" role="menuitem" onClick={() => chooseAdd('branch')}>Add branch</button> : <><button type="button" role="menuitem" onClick={() => chooseAdd('role')}>Add role</button><button type="button" role="menuitem" onClick={() => chooseAdd('branch')}>Add sub-branch</button><button type="button" role="menuitem" onClick={() => chooseAdd('several')}>Add several roles</button></>}
-          </div>}
-        </div>}
-        <button type="button" className="node-icon-button" title={siblingIndex === 0 ? 'Move up unavailable: first sibling' : 'Move up'} aria-label={`Move ${node.name} up`} onClick={() => void onMove(siblings[siblingIndex - 1], node)} disabled={busy || siblingIndex === 0}><StandardIcon name="moveUp" /></button>
-        <button type="button" className="node-icon-button" title={siblingIndex === siblings.length - 1 ? 'Move down unavailable: last sibling' : 'Move down'} aria-label={`Move ${node.name} down`} onClick={() => void onMove(node, siblings[siblingIndex + 1])} disabled={busy || siblingIndex === siblings.length - 1}><StandardIcon name="moveDown" /></button>
-        <div className="node-menu-wrap">
-          <button ref={moreButtonRef} type="button" className="node-icon-button" aria-label={`More actions for ${node.name}`} aria-haspopup="menu" aria-expanded={openMenu === 'more'} title="More actions" onClick={() => setOpenMenu((menu) => menu === 'more' ? null : 'more')} disabled={busy}>•••</button>
-          {openMenu === 'more' && <div className="node-action-menu node-more-menu" role="menu" ref={menuRef} onKeyDown={handleMenuKeyDown}><button type="button" role="menuitem" onClick={() => { closeMenu(); setEditName(node.name); setEditing(true) }}>Rename</button><button type="button" role="menuitem" onClick={() => { closeMenu(); setConfirmDelete((open) => !open); setAddingChild(null); setAddingSlots(false) }}>Delete</button></div>}
+  return (
+    <div className="tree-branch">
+      <div className={`tree-row ${isSlot ? 'tree-slot' : 'tree-group'}`} style={{ '--tree-indent': `${Math.min(depth, 4) * 12}px` } as React.CSSProperties}>
+        <div className="tree-main">
+          <button type="button" className={`tree-expander ${children.length ? '' : 'tree-expander-empty'}`} aria-label={`${isExpanded ? 'Collapse' : 'Expand'} ${node.name}`} aria-expanded={children.length ? isExpanded : undefined} onClick={() => children.length && onToggle(node.id)} disabled={!children.length}>
+            {children.length ? <DirectionalIcon direction={isExpanded ? 'down' : 'next'} /> : <span />}
+          </button>
+          {editing && isAdmin ? (
+            <form className="tree-rename-form" onSubmit={(event) => void saveRename(event)}>
+              <input autoComplete="off" aria-label={`Rename ${node.name}`} value={editName} onChange={(event) => setEditName(event.target.value)} onBlur={(event) => setEditName(formatName(event.target.value))} maxLength={100} required autoFocus />
+              <button type="submit" aria-label="Save node name" title="Save name" disabled={busy || renameDuplicate}><StandardIcon name="check" /></button>
+              <button type="button" aria-label="Cancel rename" title="Cancel rename" onClick={() => { setEditing(false); setEditName(node.name) }}><StandardIcon name="close" /></button>
+            </form>
+          ) : (
+            <span className="tree-name" title={node.name}>{node.name}</span>
+          )}
+          <span className={`structure-level-pill level-${fallbackLevel.toLowerCase()}`}>{levelLabel}</span>
+          {isSlot ? (
+            <select className="node-tag-select" aria-label={`Change ${node.name} tag`} title={`Tag: ${tags.find((tag) => tag.id === node.tag_id)?.name ?? 'Tag unavailable'}`} value={node.tag_id ?? ''} disabled={!isAdmin || busy} onChange={(event) => void onTagChange(node, event.target.value || null)}>
+              <option value="">{node.tag_id ? 'Clear tag' : 'Choose a tag'}</option>
+              {tags.map((tag) => <option key={tag.id} value={tag.id}>{tag.name}</option>)}
+            </select>
+          ) : null}
+          {!isSlot && depth > 0 && children.length === 0 && isAdmin && tags.length > 0 && (
+            <select className="node-tag-select" aria-label={`Choose a tag to make ${node.name} a role`} title="Choose a tag to make this branch a role" value="" disabled={busy} onChange={(event) => { if (event.target.value) void onTagChange(node, event.target.value) }}>
+              <option value="">Choose a tag</option>
+              {tags.map((tag) => <option key={tag.id} value={tag.id}>{tag.name}</option>)}
+            </select>
+          )}
         </div>
-      </div>}
-    </div>
+        {isAdmin && (
+          <div className="node-actions">
+            {!isSlot && (
+              <div className="node-menu-wrap">
+                <button ref={addButtonRef} type="button" className="node-icon-button node-add-button" aria-label={`Add under ${node.name}`} aria-haspopup="menu" aria-expanded={openMenu === 'add'} title="Add child item or role" onClick={() => setOpenMenu((menu) => menu === 'add' ? null : 'add')} disabled={busy}>
+                  Add <DirectionalIcon direction="down" size={16} />
+                </button>
+                {openMenu === 'add' && (
+                  <div className="node-action-menu" role="menu" ref={menuRef} onKeyDown={handleMenuKeyDown}>
+                    <button type="button" role="menuitem" onClick={() => chooseAdd('branch')}>Add sub-group</button>
+                    <button type="button" role="menuitem" onClick={() => chooseAdd('role')}>Add role</button>
+                    <button type="button" role="menuitem" onClick={() => chooseAdd('several')}>Add several roles</button>
+                  </div>
+                )}
+              </div>
+            )}
+            <button type="button" className="node-icon-button" title={siblingIndex === 0 ? 'Move up unavailable: first sibling' : 'Move up'} aria-label={`Move ${node.name} up`} onClick={() => void onMove(siblings[siblingIndex - 1], node)} disabled={busy || siblingIndex === 0}><StandardIcon name="moveUp" /></button>
+            <button type="button" className="node-icon-button" title={siblingIndex === siblings.length - 1 ? 'Move down unavailable: last sibling' : 'Move down'} aria-label={`Move ${node.name} down`} onClick={() => void onMove(node, siblings[siblingIndex + 1])} disabled={busy || siblingIndex === siblings.length - 1}><StandardIcon name="moveDown" /></button>
+            <div className="node-menu-wrap">
+              <button ref={moreButtonRef} type="button" className="node-icon-button" aria-label={`More actions for ${node.name}`} aria-haspopup="menu" aria-expanded={openMenu === 'more'} title="More actions" onClick={() => setOpenMenu((menu) => menu === 'more' ? null : 'more')} disabled={busy}>•••</button>
+              {openMenu === 'more' && (
+                <div className="node-action-menu node-more-menu" role="menu" ref={menuRef} onKeyDown={handleMenuKeyDown}>
+                  <button type="button" role="menuitem" onClick={() => { closeMenu(); setEditName(node.name); setEditing(true) }}>Rename</button>
+                  <button type="button" role="menuitem" onClick={() => { closeMenu(); setConfirmDelete((open) => !open); setAddingChild(null); setAddingSlots(false) }}>Delete</button>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
 
-    {editing && isAdmin && renameDuplicate && <p className="inline-field-error structure-row-field-error" role="status">{duplicateNameMessage('structure', editName)}</p>}
-    {addingChild && isAdmin && <AddChildForm node={node} nodes={nodes} childLabel={addingChild} tags={tags} disabled={busy} onCancel={() => setAddingChild(null)} onSubmit={onCreateChild} />}
-    {addingSlots && isAdmin && <AddSlotsForm node={node} nodes={nodes} tags={tags} disabled={busy} onCancel={() => setAddingSlots(false)} onSubmit={onAddSlots} />}
-    {confirmDelete && isAdmin && <div className="tree-confirm"><span>Delete <strong>{node.name}</strong> and everything under it? <strong>{subtreeCount} {subtreeCount === 1 ? 'node' : 'nodes'}</strong> will be deleted.</span><button type="button" className="danger-button" onClick={() => void onDelete(node).then((deleted) => { if (deleted) setConfirmDelete(false) })} disabled={busy}>Delete {subtreeCount}</button><button type="button" className="cancel-button" onClick={() => setConfirmDelete(false)} disabled={busy}>Cancel</button></div>}
-    {children.length > 0 && isExpanded && <div className="tree-children">{children.map((child, index) => <TreeNode key={child.id} node={child} depth={depth + 1} siblings={children} siblingIndex={index} nodes={nodes} childrenByParent={childrenByParent} tags={tags} isAdmin={isAdmin} busy={busy} expanded={expanded} onToggle={onToggle} onRename={onRename} onTagChange={onTagChange} onCreateChild={onCreateChild} onAddSlots={onAddSlots} onDelete={onDelete} onMove={onMove} />)}</div>}
-  </div>
+      {editing && isAdmin && renameDuplicate && <p className="inline-field-error structure-row-field-error" role="status">{duplicateNameMessage('structure', editName)}</p>}
+      {addingChild && isAdmin && <AddChildForm node={node} nodes={allNodes} childLabel={addingChild} tags={tags} disabled={busy} onCancel={() => setAddingChild(null)} onSubmit={onCreateChild} />}
+      {addingSlots && isAdmin && <AddSlotsForm node={node} nodes={allNodes} tags={tags} disabled={busy} onCancel={() => setAddingSlots(false)} onSubmit={onAddSlots} />}
+      {confirmDelete && isAdmin && (
+        <div className="tree-confirm">
+          <span>Delete <strong>{node.name}</strong> and everything under it? <strong>{subtreeCount} {subtreeCount === 1 ? 'node' : 'nodes'}</strong> will be deleted.</span>
+          <button type="button" className="danger-button" onClick={() => void onDelete(node).then((deleted) => { if (deleted) setConfirmDelete(false) })} disabled={busy}>Delete {subtreeCount}</button>
+          <button type="button" className="cancel-button" onClick={() => setConfirmDelete(false)} disabled={busy}>Cancel</button>
+        </div>
+      )}
+      {children.length > 0 && isExpanded && (
+        <div className="tree-children">
+          {children.map((child, index) => (
+            <TreeNode
+              key={child.id}
+              node={child}
+              depth={depth + 1}
+              siblings={children}
+              siblingIndex={index}
+              nodes={nodes}
+              allNodes={allNodes}
+              childrenByParent={childrenByParent}
+              tags={tags}
+              isAdmin={isAdmin}
+              busy={busy}
+              expanded={expanded}
+              onToggle={onToggle}
+              onRename={onRename}
+              onTagChange={onTagChange}
+              onCreateChild={onCreateChild}
+              onAddSlots={onAddSlots}
+              onDelete={onDelete}
+              onMove={onMove}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  )
 }
-function AddChildForm({ node, nodes, childLabel, tags, disabled, onCancel, onSubmit }: { node: MinistryNode; nodes: MinistryNode[]; childLabel: string; tags: ChurchTag[]; disabled: boolean; onCancel: () => void; onSubmit: (parent: MinistryNode, name: string, tagId: string | null) => Promise<boolean> }) {
+
+function AddChildForm({ node, nodes, childLabel, tags, disabled, onCancel, onSubmit }: { node: MinistryNode; nodes: MinistryNode[]; childLabel: string; tags: ChurchTag[]; disabled: boolean; onCancel: () => void; onSubmit: (parent: MinistryNode, name: string, tagId: string | null, levelLabel: string) => Promise<boolean> }) {
   const [name, setName] = useState('')
   const [tagId, setTagId] = useState('')
+  const [levelLabel, setLevelLabel] = useState('')
   const duplicate = hasDuplicateName(name, nodes)
-  return <form className="tree-inline-form add-child-form" onSubmit={(event) => { event.preventDefault(); const clean = formatName(name); if (clean && !duplicate) void onSubmit(node, clean, tagId || null).then((created) => { if (created) onCancel() }) }}>
-    <label>New {childLabel}</label><input autoComplete="off" aria-label={`${childLabel} name`} value={name} onChange={(event) => setName(event.target.value)} onBlur={(event) => setName(formatName(event.target.value))} placeholder={`${childLabel[0].toUpperCase()}${childLabel.slice(1)} name`} maxLength={100} required autoFocus />
-    {childLabel === 'role' && <><label>Role tag</label><select aria-label="Role tag" value={tagId} onChange={(event) => setTagId(event.target.value)} required><option value="" disabled>Choose a volunteer skill…</option>{tags.map((tag) => <option key={tag.id} value={tag.id}>{tag.name}</option>)}</select></>}
-    {duplicate && <p className="inline-field-error" role="status">{duplicateNameMessage('structure', name)}</p>}
-    <button className="primary-button" type="submit" disabled={disabled || !name.trim() || duplicate || (childLabel === 'role' && !tagId)}>Add {childLabel}</button><button className="cancel-button" type="button" onClick={onCancel}>Cancel</button>
-  </form>
+  return (
+    <form className="tree-inline-form add-child-form" onSubmit={(event) => { event.preventDefault(); const clean = formatName(name); if (clean && !duplicate) void onSubmit(node, clean, tagId || null, levelLabel).then((created) => { if (created) onCancel() }) }}>
+      <label>New {childLabel}</label>
+      <input autoComplete="off" aria-label={`${childLabel} name`} value={name} onChange={(event) => setName(event.target.value)} onBlur={(event) => setName(formatName(event.target.value))} placeholder={`${childLabel[0].toUpperCase()}${childLabel.slice(1)} name`} maxLength={100} required autoFocus />
+      <label>Level label (optional)</label>
+      <input autoComplete="off" aria-label="Level label" value={levelLabel} onChange={(event) => setLevelLabel(event.target.value)} maxLength={40} placeholder="e.g. Branch, Team, Role" />
+      {childLabel === 'role' && (
+        <>
+          <label>Role tag</label>
+          <select aria-label="Role tag" value={tagId} onChange={(event) => setTagId(event.target.value)} required>
+            <option value="" disabled>Choose a skill tag…</option>
+            {tags.map((tag) => <option key={tag.id} value={tag.id}>{tag.name}</option>)}
+          </select>
+        </>
+      )}
+      {duplicate && <p className="inline-field-error" role="status">{duplicateNameMessage('structure', name)}</p>}
+      <button className="primary-button" type="submit" disabled={disabled || !name.trim() || duplicate || (childLabel === 'role' && !tagId)}>Add {childLabel}</button>
+      <button className="cancel-button" type="button" onClick={onCancel}>Cancel</button>
+    </form>
+  )
 }
 
 function AddSlotsForm({ node, nodes, tags, disabled, onCancel, onSubmit }: { node: MinistryNode; nodes: MinistryNode[]; tags: ChurchTag[]; disabled: boolean; onCancel: () => void; onSubmit: (node: MinistryNode, baseName: string, count: number, tagId: string) => Promise<boolean> }) {
@@ -392,14 +833,24 @@ function AddSlotsForm({ node, nodes, tags, disabled, onCancel, onSubmit }: { nod
     seen.add(key)
     return collision
   }))]
-  return <form className="tree-inline-form add-slots-form" onSubmit={(event) => { event.preventDefault(); if (formatName(baseName) && tagId && !collisions.length) void onSubmit(node, formatName(baseName), count, tagId).then((created) => { if (created) onCancel() }) }}>
-    <label>Base name</label><input autoComplete="off" aria-label="Role base name" value={baseName} onChange={(event) => setBaseName(event.target.value)} onBlur={(event) => setBaseName(formatName(event.target.value))} placeholder="e.g. Backup" maxLength={80} required />
-    <label>Count</label><input aria-label="Number of roles" type="number" min={1} max={50} value={count} onChange={(event) => setCount(Math.max(1, Math.min(50, Number(event.target.value))))} required />
-    <label>Tag</label><select aria-label="Role tag" value={tagId} onChange={(event) => setTagId(event.target.value)} required><option value="" disabled>Choose a tag…</option>{tags.map((tag) => <option key={tag.id} value={tag.id}>{tag.name}</option>)}</select>
-    {collisions.length > 0 && <p className="inline-field-error" role="status">These role names are already used: {collisions.join(', ')}. No roles will be created.</p>}
-    <button className="primary-button" type="submit" disabled={disabled || !baseName.trim() || !tagId || collisions.length > 0}>Add several roles</button><button className="cancel-button" type="button" onClick={onCancel}>Cancel</button>
-  </form>
+  return (
+    <form className="tree-inline-form add-slots-form" onSubmit={(event) => { event.preventDefault(); if (formatName(baseName) && tagId && !collisions.length) void onSubmit(node, formatName(baseName), count, tagId).then((created) => { if (created) onCancel() }) }}>
+      <label>Base name</label>
+      <input autoComplete="off" aria-label="Role base name" value={baseName} onChange={(event) => setBaseName(event.target.value)} onBlur={(event) => setBaseName(formatName(event.target.value))} placeholder="e.g. Backup" maxLength={80} required />
+      <label>Count</label>
+      <input aria-label="Number of roles" type="number" min={1} max={50} value={count} onChange={(event) => setCount(Math.max(1, Math.min(50, Number(event.target.value))))} required />
+      <label>Tag</label>
+      <select aria-label="Role tag" value={tagId} onChange={(event) => setTagId(event.target.value)} required>
+        <option value="" disabled>Choose a tag…</option>
+        {tags.map((tag) => <option key={tag.id} value={tag.id}>{tag.name}</option>)}
+      </select>
+      {collisions.length > 0 && <p className="inline-field-error" role="status">These role names are already used: {collisions.join(', ')}. No roles will be created.</p>}
+      <button className="primary-button" type="submit" disabled={disabled || !baseName.trim() || !tagId || collisions.length > 0}>Add several roles</button>
+      <button className="cancel-button" type="button" onClick={onCancel}>Cancel</button>
+    </form>
+  )
 }
+
 function countSubtree(rootId: string, nodes: MinistryNode[]) {
   const childrenByParent = new Map<string, string[]>()
   for (const node of nodes) {
