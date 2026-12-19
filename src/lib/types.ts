@@ -37,6 +37,8 @@ export type MinistryNode = {
   name: string
   tag_id: string | null
   sort_order: number
+  section_id?: string
+  level_label?: string | null
 }
 
 export type StructureData = {
@@ -50,6 +52,8 @@ export type NewMinistryNode = {
   name: string
   tag_id: string | null
   sort_order: number
+  section_id?: string
+  level_label?: string | null
 }
 
 export type MembershipMinistry = {
@@ -189,7 +193,6 @@ export type BackupData = {
   volunteerNames: VolunteerName[]
   members: Pick<TeamMember, 'id' | 'email' | 'role'>[]
   membershipMinistries: MembershipMinistry[]
-  // Phase 1 additive backup tables
   structureSections?: StructureSection[]
   structureMembers?: StructureMember[]
   peopleStatuses?: PeopleStatus[]
@@ -235,10 +238,6 @@ export type AuthContextValue = {
   clearPasswordRecovery: () => void
   refreshMembership: () => Promise<AppMembership | null>
 }
-
-// ============================================================
-// Phase 1 Core ChMS Types (People, Households, Structure Sections)
-// ============================================================
 
 export type Household = {
   id: string
