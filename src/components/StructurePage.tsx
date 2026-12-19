@@ -6,16 +6,20 @@ import {
   createTag,
   deleteMinistrySubtree,
   deleteTag,
+  loadPeople,
   loadStructure,
+  loadStructureMembers,
   loadStructureSections,
+  removeStructureMember,
   renameMinistryNode,
   renameTag,
   reorderMinistrySiblings,
   setMinistryNodeTag,
   updateStructureSection,
+  upsertStructureMember,
 } from '../lib/api'
 import { errorMessage, useAuth } from '../lib/AuthContext'
-import type { ChurchTag, MinistryNode, StructureData, StructureSection } from '../lib/types'
+import type { ChurchTag, MinistryNode, Person, StructureData, StructureMember, StructureSection } from '../lib/types'
 import { structureLevel } from '../lib/structureLevel'
 import { formatName, hasDuplicateName, nameKey } from '../lib/formatName'
 import { duplicateNameMessage } from '../lib/nameErrors'
@@ -27,6 +31,8 @@ export default function StructurePage() {
   const { church, role } = useAuth()
   const [data, setData] = useState<StructureData>({ tags: [], nodes: [] })
   const [sections, setSections] = useState<StructureSection[]>([])
+  const [structureMembers, setStructureMembers] = useState<StructureMember[]>([])
+  const [people, setPeople] = useState<Person[]>([])
   const [activeSectionId, setActiveSectionId] = useState<string>('')
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
@@ -48,12 +54,16 @@ export default function StructurePage() {
     setLoading(true)
     setError('')
     try {
-      const [next, nextSections] = await Promise.all([
+      const [next, nextSections, nextMembers, nextPeople] = await Promise.all([
         loadStructure(church.id),
         loadStructureSections(church.id).catch(() => [] as StructureSection[]),
+        loadStructureMembers(church.id).catch(() => [] as StructureMember[]),
+        loadPeople(church.id).catch(() => [] as Person[]),
       ])
       setData(next)
       setSections(nextSections)
+      setStructureMembers(nextMembers)
+      setPeople(nextPeople)
       setActiveSectionId((current) => {
         if (current && nextSections.some((section) => section.id === current)) return current
         return nextSections[0]?.id ?? ''
@@ -276,6 +286,41 @@ export default function StructurePage() {
     return mutate(async () => { await reorderMinistrySiblings(church.id, first, second) })
   }
 
+  async function handleAssignMember(nodeId: string, personId: string, roleLabel: string): Promise<boolean> {
+    if (!church || !personId) return false
+    const person = people.find((item) => item.id === personId)
+    const saved = await mutate(async () => {
+      await upsertStructureMember(church.id, nodeId, personId, roleLabel.trim() || null)
+    })
+    if (saved && person) announceAdded(`Assigned ${person.name}`)
+    return saved
+  }
+
+  async function handleRemoveMember(nodeId: string, personId: string): Promise<boolean> {
+    if (!church) return false
+    const person = people.find((item) => item.id === personId)
+    const removed = await mutate(async () => {
+      await removeStructureMember(church.id, nodeId, personId)
+    })
+    if (removed && person) announceAdded(`Removed ${person.name}`)
+    return removed
+  }
+
+  const peopleById = useMemo(
+    () => new Map(people.map((person) => [person.id, person])),
+    [people]
+  )
+
+  const membersByNode = useMemo(() => {
+    const map = new Map<string, StructureMember[]>()
+    for (const member of structureMembers) {
+      const list = map.get(member.node_id) ?? []
+      list.push(member)
+      map.set(member.node_id, list)
+    }
+    return map
+  }, [structureMembers])
+
   const roots = useMemo(() => visibleNodes.filter((node) => node.parent_id === null).sort(bySort), [visibleNodes])
   const childrenByParent = useMemo(() => {
     const map = new Map<string, MinistryNode[]>()
@@ -306,7 +351,7 @@ export default function StructurePage() {
           <h1>Structure</h1>
           <p className="structure-subtitle">Customize your sections, hierarchy levels, and scheduling roles.</p>
         </div>
-       <div className="structure-heading-actions">
+        <div className="structure-heading-actions">
           {visibleNodes.length > 0 && (
             <>
               <button className="secondary-button" type="button" onClick={() => setExpanded(expandableNodeIds(visibleNodes))} disabled={busy}>Expand all</button>
@@ -489,6 +534,9 @@ export default function StructurePage() {
                   nodes={visibleNodes}
                   allNodes={data.nodes}
                   childrenByParent={childrenByParent}
+                  membersByNode={membersByNode}
+                  people={people}
+                  peopleById={peopleById}
                   tags={data.tags}
                   isAdmin={isAdmin}
                   busy={busy}
@@ -500,6 +548,8 @@ export default function StructurePage() {
                   onAddSlots={handleAddSlots}
                   onDelete={handleDeleteNode}
                   onMove={handleMove}
+                  onAssignMember={handleAssignMember}
+                  onRemoveMember={handleRemoveMember}
                 />
               ))}
             </div>
@@ -714,11 +764,57 @@ function AddRootForm({ nodes, disabled, onCancel, onSubmit }: { nodes: MinistryN
   )
 }
 
-function TreeNode({ node, depth, siblings, siblingIndex, nodes, allNodes, childrenByParent, tags, isAdmin, busy, expanded, onToggle, onRename, onTagChange, onCreateChild, onAddSlots, onDelete, onMove }: {
-  node: MinistryNode; depth: number; siblings: MinistryNode[]; siblingIndex: number; nodes: MinistryNode[]; allNodes: MinistryNode[]; childrenByParent: Map<string, MinistryNode[]>; tags: ChurchTag[]; isAdmin: boolean; busy: boolean; expanded: Set<string>; onToggle: (id: string) => void
-  onRename: (node: MinistryNode, name: string) => Promise<boolean>; onTagChange: (node: MinistryNode, tagId: string | null) => Promise<boolean>; onCreateChild: (node: MinistryNode, name: string, tagId: string | null, levelLabel: string) => Promise<boolean>; onAddSlots: (node: MinistryNode, baseName: string, count: number, tagId: string) => Promise<boolean>; onDelete: (node: MinistryNode) => Promise<boolean>; onMove: (first: MinistryNode, second: MinistryNode) => Promise<boolean>
+function TreeNode({
+  node,
+  depth,
+  siblings,
+  siblingIndex,
+  nodes,
+  allNodes,
+  childrenByParent,
+  membersByNode,
+  people,
+  peopleById,
+  tags,
+  isAdmin,
+  busy,
+  expanded,
+  onToggle,
+  onRename,
+  onTagChange,
+  onCreateChild,
+  onAddSlots,
+  onDelete,
+  onMove,
+  onAssignMember,
+  onRemoveMember,
+}: {
+  node: MinistryNode
+  depth: number
+  siblings: MinistryNode[]
+  siblingIndex: number
+  nodes: MinistryNode[]
+  allNodes: MinistryNode[]
+  childrenByParent: Map<string, MinistryNode[]>
+  membersByNode: Map<string, StructureMember[]>
+  people: Person[]
+  peopleById: Map<string, Person>
+  tags: ChurchTag[]
+  isAdmin: boolean
+  busy: boolean
+  expanded: Set<string>
+  onToggle: (id: string) => void
+  onRename: (node: MinistryNode, name: string) => Promise<boolean>
+  onTagChange: (node: MinistryNode, tagId: string | null) => Promise<boolean>
+  onCreateChild: (node: MinistryNode, name: string, tagId: string | null, levelLabel: string) => Promise<boolean>
+  onAddSlots: (node: MinistryNode, baseName: string, count: number, tagId: string) => Promise<boolean>
+  onDelete: (node: MinistryNode) => Promise<boolean>
+  onMove: (first: MinistryNode, second: MinistryNode) => Promise<boolean>
+  onAssignMember: (nodeId: string, personId: string, roleLabel: string) => Promise<boolean>
+  onRemoveMember: (nodeId: string, personId: string) => Promise<boolean>
 }) {
   const children = childrenByParent.get(node.id) ?? []
+  const assignedMembers = membersByNode.get(node.id) ?? []
   const isSlot = node.tag_id !== null
   const fallbackLevel = structureLevel(node)
   const levelLabel = node.level_label?.trim() || fallbackLevel
@@ -727,6 +823,7 @@ function TreeNode({ node, depth, siblings, siblingIndex, nodes, allNodes, childr
   const [editName, setEditName] = useState(node.name)
   const [addingChild, setAddingChild] = useState<'branch' | 'role' | null>(null)
   const [addingSlots, setAddingSlots] = useState(false)
+  const [assigningMember, setAssigningMember] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [openMenu, setOpenMenu] = useState<'add' | 'more' | null>(null)
   const addButtonRef = useRef<HTMLButtonElement>(null)
@@ -768,9 +865,10 @@ function TreeNode({ node, depth, siblings, siblingIndex, nodes, allNodes, childr
 
   function chooseAdd(kind: 'branch' | 'role' | 'several') {
     closeMenu(true)
-    if (kind === 'several') { setAddingSlots((open) => !open); setAddingChild(null); return }
+    if (kind === 'several') { setAddingSlots((open) => !open); setAddingChild(null); setAssigningMember(false); return }
     setAddingChild((open) => open === kind ? null : kind)
     setAddingSlots(false)
+    setAssigningMember(false)
   }
 
   function handleMenuKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
@@ -838,14 +936,56 @@ function TreeNode({ node, depth, siblings, siblingIndex, nodes, allNodes, childr
               <button ref={moreButtonRef} type="button" className="node-icon-button" aria-label={`More actions for ${node.name}`} aria-haspopup="menu" aria-expanded={openMenu === 'more'} title="More actions" onClick={() => setOpenMenu((menu) => menu === 'more' ? null : 'more')} disabled={busy}>•••</button>
               {openMenu === 'more' && (
                 <div className="node-action-menu node-more-menu" role="menu" ref={menuRef} onKeyDown={handleMenuKeyDown}>
+                  <button type="button" role="menuitem" onClick={() => { closeMenu(); setAssigningMember((open) => !open); setAddingChild(null); setAddingSlots(false); setConfirmDelete(false) }}>Assign person</button>
                   <button type="button" role="menuitem" onClick={() => { closeMenu(); setEditName(node.name); setEditing(true) }}>Rename</button>
-                  <button type="button" role="menuitem" onClick={() => { closeMenu(); setConfirmDelete((open) => !open); setAddingChild(null); setAddingSlots(false) }}>Delete</button>
+                  <button type="button" role="menuitem" onClick={() => { closeMenu(); setConfirmDelete((open) => !open); setAddingChild(null); setAddingSlots(false); setAssigningMember(false) }}>Delete</button>
                 </div>
               )}
             </div>
           </div>
         )}
       </div>
+
+      {assignedMembers.length > 0 && (
+        <div
+          className="structure-members-row"
+          style={{ '--tree-indent': `${Math.min(depth, 4) * 12}px` } as React.CSSProperties}
+        >
+          {assignedMembers.map((member) => {
+            const person = peopleById.get(member.person_id)
+            const displayName = person?.name ?? 'Unknown person'
+            return (
+              <span key={member.person_id} className="structure-member-chip">
+                <span>
+                  {displayName}
+                  {member.role_label ? ` · ${member.role_label}` : ''}
+                </span>
+                {isAdmin && (
+                  <button
+                    type="button"
+                    className="structure-member-remove"
+                    aria-label={`Remove ${displayName} from ${node.name}`}
+                    disabled={busy}
+                    onClick={() => void onRemoveMember(node.id, member.person_id)}
+                  >
+                    <StandardIcon name="close" />
+                  </button>
+                )}
+              </span>
+            )
+          })}
+        </div>
+      )}
+      {assigningMember && isAdmin && (
+        <AssignMemberForm
+          node={node}
+          people={people}
+          assignedIds={new Set(assignedMembers.map((member) => member.person_id))}
+          disabled={busy}
+          onCancel={() => setAssigningMember(false)}
+          onSubmit={onAssignMember}
+        />
+      )}
 
       {editing && isAdmin && renameDuplicate && <p className="inline-field-error structure-row-field-error" role="status">{duplicateNameMessage('structure', editName)}</p>}
       {addingChild && isAdmin && <AddChildForm node={node} nodes={allNodes} childLabel={addingChild} tags={tags} disabled={busy} onCancel={() => setAddingChild(null)} onSubmit={onCreateChild} />}
@@ -869,6 +1009,9 @@ function TreeNode({ node, depth, siblings, siblingIndex, nodes, allNodes, childr
               nodes={nodes}
               allNodes={allNodes}
               childrenByParent={childrenByParent}
+              membersByNode={membersByNode}
+              people={people}
+              peopleById={peopleById}
               tags={tags}
               isAdmin={isAdmin}
               busy={busy}
@@ -880,6 +1023,8 @@ function TreeNode({ node, depth, siblings, siblingIndex, nodes, allNodes, childr
               onAddSlots={onAddSlots}
               onDelete={onDelete}
               onMove={onMove}
+              onAssignMember={onAssignMember}
+              onRemoveMember={onRemoveMember}
             />
           ))}
         </div>
@@ -941,6 +1086,72 @@ function AddSlotsForm({ node, nodes, tags, disabled, onCancel, onSubmit }: { nod
       {collisions.length > 0 && <p className="inline-field-error" role="status">These role names are already used: {collisions.join(', ')}. No roles will be created.</p>}
       <button className="primary-button" type="submit" disabled={disabled || !baseName.trim() || !tagId || collisions.length > 0}>Add several roles</button>
       <button className="cancel-button" type="button" onClick={onCancel}>Cancel</button>
+    </form>
+  )
+}
+
+function AssignMemberForm({
+  node,
+  people,
+  assignedIds,
+  disabled,
+  onCancel,
+  onSubmit,
+}: {
+  node: MinistryNode
+  people: Person[]
+  assignedIds: Set<string>
+  disabled: boolean
+  onCancel: () => void
+  onSubmit: (nodeId: string, personId: string, roleLabel: string) => Promise<boolean>
+}) {
+  const available = people.filter((person) => person.active && !assignedIds.has(person.id))
+  const [personId, setPersonId] = useState('')
+  const [roleLabel, setRoleLabel] = useState('')
+
+  return (
+    <form
+      className="tree-inline-form assign-member-form"
+      onSubmit={(event) => {
+        event.preventDefault()
+        if (!personId) return
+        void onSubmit(node.id, personId, roleLabel).then((saved) => {
+          if (saved) onCancel()
+        })
+      }}
+    >
+      <label>Person</label>
+      <select
+        aria-label={`Assign person to ${node.name}`}
+        value={personId}
+        onChange={(event) => setPersonId(event.target.value)}
+        required
+        autoFocus
+      >
+        <option value="" disabled>
+          {available.length === 0 ? 'No available people in directory' : 'Choose a person…'}
+        </option>
+        {available.map((person) => (
+          <option key={person.id} value={person.id}>
+            {person.name}
+          </option>
+        ))}
+      </select>
+      <label>Role label (optional)</label>
+      <input
+        autoComplete="off"
+        aria-label="Member role label"
+        value={roleLabel}
+        onChange={(event) => setRoleLabel(event.target.value)}
+        maxLength={60}
+        placeholder="e.g. Head, Assistant, Coordinator"
+      />
+      <button className="primary-button" type="submit" disabled={disabled || !personId}>
+        Assign
+      </button>
+      <button className="cancel-button" type="button" onClick={onCancel} disabled={disabled}>
+        Cancel
+      </button>
     </form>
   )
 }
