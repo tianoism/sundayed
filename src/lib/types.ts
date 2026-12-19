@@ -310,7 +310,11 @@ export type StructureMember = {
   joined_at: string
 }
 
-export type PersonImportRow = VolunteerImportRow & {
+export type PersonImportRow = {
+  rowNumber: number
+  name: string
+  contact: string
+  notes: string
+  tagNames: string[]
   statusSlug?: string
-  householdName?: string
 }
