@@ -70,7 +70,6 @@ export async function signUp(email: string, password: string) {
 }
 
 export async function signInWithGoogle() {
-  // Return to the site root. main.tsx already reads the session from the URL.
   const redirectTo = `${window.location.origin}${import.meta.env.BASE_URL}`
   const { error } = await client().auth.signInWithOAuth({ provider: 'google', options: { redirectTo } })
   if (error) throw error
@@ -134,7 +133,7 @@ export function userFromSession(session: Session | null): User | null {
   return session?.user ?? null
 }
 
-const structureSelect = 'id, church_id, parent_id, name, tag_id, sort_order'
+const structureSelect = 'id, church_id, parent_id, name, tag_id, sort_order, section_id, level_label'
 const tagSelect = 'id, church_id, name'
 
 export async function loadStructure(churchId: string): Promise<StructureData> {
@@ -265,7 +264,6 @@ export async function deleteMinistrySubtree(churchId: string, rootId: string, al
   }
   visit(rootId)
 
-  // Remove leaves first so this works whether or not the database cascades deletes.
   for (const node of subtree) {
     const { error } = await client().from('ministry_nodes').delete().eq('church_id', churchId).eq('id', node.id)
     if (error) throw error
@@ -275,7 +273,6 @@ export async function deleteMinistrySubtree(churchId: string, rootId: string, al
 }
 
 export async function reorderMinistrySiblings(churchId: string, first: MinistryNode, second: MinistryNode) {
-  // Swap in sequence to avoid needing a database transaction for a simple sibling reorder.
   const firstOrder = first.sort_order
   const secondOrder = second.sort_order
   for (const [node, sortOrder] of [[first, secondOrder], [second, firstOrder]] as const) {
@@ -303,7 +300,6 @@ export async function createExampleStructure(churchId: string) {
     { key: 'presenter', parent: 'presentation', name: 'Presenter', tag: 'Presenter' },
   ] as const
 
-  // Preflight the complete plan first, so a name conflict never leaves a partial example.
   const structure = await loadStructure(churchId)
   const exampleNames = new Set<string>()
   for (const item of plan) {
@@ -557,7 +553,6 @@ export async function updateVolunteer(churchId: string, volunteer: Volunteer, in
 }
 
 export async function deleteVolunteer(churchId: string, volunteer: Volunteer, tagIds: string[]) {
-  // Remove tag links explicitly so each tag change can be recorded before deleting the volunteer.
   for (const tagId of tagIds) {
     const { error } = await client().from('volunteer_tags').delete().eq('church_id', churchId).eq('volunteer_id', volunteer.id).eq('tag_id', tagId)
     if (error) throw error
@@ -695,12 +690,11 @@ export async function loadScheduleRange(churchId: string, fromDate: string, toDa
 export async function loadSlotAssignmentWorkspace(churchId: string, eventId: string, membershipId: string | null): Promise<SlotAssignmentWorkspace> {
   const [assignments, volunteers, volunteerTags, ministries, nodes, tags] = await Promise.all([
     loadPages<EventAssignmentRow>((from, to) => client().from('assignments').select('id, event_id, slot_id, volunteer_id').eq('event_id', eventId).order('slot_id').order('volunteer_id').range(from, to)),
-    // Include inactive people so an existing assignment remains visible; the UI filters candidates.
     loadPages<Volunteer>((from, to) => client().from('volunteers').select('id, church_id, name, contact, notes, active').eq('church_id', churchId).order('name').order('id').range(from, to)),
     loadPages<VolunteerTag>((from, to) => client().from('volunteer_tags').select('volunteer_id, tag_id, church_id').eq('church_id', churchId).order('volunteer_id').order('tag_id').range(from, to)),
     membershipId ? loadPages<MembershipMinistry>((from, to) => client().from('membership_ministries').select('membership_id, node_id, church_id').eq('church_id', churchId).eq('membership_id', membershipId).order('node_id').range(from, to)) : Promise.resolve([]),
-    loadPages<MinistryNode>((from, to) => client().from('ministry_nodes').select('id, church_id, parent_id, name, tag_id, sort_order').eq('church_id', churchId).order('id').range(from, to)),
-    loadPages<ChurchTag>((from, to) => client().from('tags').select('id, church_id, name').eq('church_id', churchId).order('id').range(from, to)),
+    loadPages<MinistryNode>((from, to) => client().from('ministry_nodes').select(structureSelect).eq('church_id', churchId).order('id').range(from, to)),
+    loadPages<ChurchTag>((from, to) => client().from('tags').select(tagSelect).eq('church_id', churchId).order('id').range(from, to)),
   ])
   return { assignments, volunteers, volunteerTags, ministryNodeIds: ministries.map((item) => item.node_id), nodes, tags }
 }
@@ -740,7 +734,7 @@ export async function setSlotAssignment(churchId: string, eventId: string, slotI
 
 export async function previewMissingEventRoles(churchId: string, eventId: string) {
   const [nodes, slots] = await Promise.all([
-    loadPages<MinistryNode>((from, to) => client().from('ministry_nodes').select('id, church_id, parent_id, name, tag_id, sort_order').eq('church_id', churchId).range(from, to)),
+    loadPages<MinistryNode>((from, to) => client().from('ministry_nodes').select(structureSelect).eq('church_id', churchId).range(from, to)),
     loadPages<EventSlot>((from, to) => client().from('event_slots').select(eventSlotSelect).eq('event_id', eventId).range(from, to)),
   ])
   const existing = new Set(slots.map((slot) => slot.node_id).filter(Boolean))
@@ -764,7 +758,7 @@ export async function addMissingEventRoles(churchId: string, eventId: string) {
 
 export async function addEventRole(churchId: string, eventId: string, nodeId: string) {
   const [nodes, slots] = await Promise.all([
-    loadPages<MinistryNode>((from, to) => client().from('ministry_nodes').select('id, church_id, parent_id, name, tag_id, sort_order').eq('church_id', churchId).order('id').range(from, to)),
+    loadPages<MinistryNode>((from, to) => client().from('ministry_nodes').select(structureSelect).eq('church_id', churchId).order('id').range(from, to)),
     loadPages<EventSlot>((from, to) => client().from('event_slots').select(eventSlotSelect).eq('event_id', eventId).order('sort_order').range(from, to)),
   ])
   const node = nodes.find((item) => item.id === nodeId)
@@ -799,7 +793,6 @@ function groupLabelForNode(node: MinistryNode, byId: Map<string, MinistryNode>) 
     current = byId.get(current.parent_id)
     if (current) ancestors.unshift(current)
   }
-  // A top-level ministry is represented by its card; group_label stores only branch headings.
   return ancestors.slice(1).map((ancestor) => ancestor.name).join(' > ') || null
 }
 
@@ -909,7 +902,7 @@ export async function loadScheduleImageData(churchId: string, monthStart: string
       if (page.length < 1000) break
     }
     for (let offset = 0; ; offset += 1000) {
-      const { data, error } = await client().from('assignments').select('event_id, slot_id, volunteer_id, note')
+      const { data, error } = await client().from('assignments').select('event_id, slot_id, volunteer_id')
         .in('event_id', idBatch).order('event_id').order('slot_id').order('volunteer_id')
         .range(offset, offset + 999)
       if (error) throw error
@@ -968,7 +961,6 @@ export async function duplicateEvents(eventIds: string[], newDates: string[], co
 }
 
 async function loadPages<T>(fetchPage: (from: number, to: number) => PromiseLike<{ data: unknown[] | null; error: { message: string } | null }>): Promise<T[]> {
-  // Supabase's default page cap is 1000; keep requesting stable ranges until a short page arrives.
   const rows: T[] = []
   for (let from = 0; ; from += 1000) {
     const { data, error } = await fetchPage(from, from + 999)
@@ -987,7 +979,7 @@ export async function loadBackupData(churchId: string): Promise<BackupData> {
     loadPages<MinistryNode>((from, to) => client().from('ministry_nodes').select(structureSelect).eq('church_id', churchId).order('sort_order').order('id').range(from, to)),
     loadPages<ScheduleEvent>((from, to) => client().from('events').select(eventSelect).eq('church_id', churchId).order('event_date').order('start_time').order('id').range(from, to)),
     loadPages<EventSlot>((from, to) => client().from('event_slots').select(eventSlotSelect).order('event_id').order('sort_order').order('id').range(from, to)),
-    loadPages<ScheduleImageAssignment>((from, to) => client().from('assignments').select('event_id, slot_id, volunteer_id, note').order('event_id').order('slot_id').order('volunteer_id').range(from, to)),
+    loadPages<ScheduleImageAssignment>((from, to) => client().from('assignments').select('event_id, slot_id, volunteer_id').order('event_id').order('slot_id').order('volunteer_id').range(from, to)),
     loadPages<Pick<TeamMember, 'id' | 'email' | 'role'>>((from, to) => client().from('memberships').select('id, email, role').eq('church_id', churchId).order('email').order('id').range(from, to)),
     loadPages<MembershipMinistry>((from, to) => client().from('membership_ministries').select('membership_id, node_id, church_id').eq('church_id', churchId).order('membership_id').order('node_id').range(from, to)),
   ])
@@ -1018,10 +1010,6 @@ export async function loadBackupData(churchId: string): Promise<BackupData> {
     membershipMinistries,
   }
 }
-
-// ============================================================
-// Phase 1 Core ChMS API Helpers (Additive)
-// ============================================================
 
 export async function loadStructureSections(churchId: string): Promise<StructureSection[]> {
   const { data, error } = await client()
@@ -1177,17 +1165,4 @@ export async function loadPersonPastoralNotes(
     .order('created_at', { ascending: false })
   if (error) throw error
   return (data ?? []) as PersonPastoralNote[]
-}
-
-export async function updateAssignmentNote(
-  churchId: string,
-  slotId: string,
-  note: string | null
-): Promise<void> {
-  const { error } = await client()
-    .from('assignments')
-    .update({ note: note?.trim() || null })
-    .eq('church_id', churchId)
-    .eq('slot_id', slotId)
-  if (error) throw error
 }
