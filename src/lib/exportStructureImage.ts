@@ -256,19 +256,18 @@ function drawNodes(ctx: CanvasRenderingContext2D, node: LayoutNode, palette: Pal
   }
 }
 
-export function exportStructureImage(options: {
+export function renderStructureImage(options: {
   churchName?: string
   sectionName: string
   nodes: MinistryNode[]
-}) {
+}): { dataUrl: string; filename: string } {
   const { churchName, sectionName, nodes } = options
-  const dark = isDarkMode()
-  const palette = dark ? DARK_PALETTE : LIGHT_PALETTE
+  const palette = isDarkMode() ? DARK_PALETTE : LIGHT_PALETTE
 
   const root = buildTree(sectionName, nodes)
   const totalTreeWidth = measure(root)
   const canvasWidth = Math.max(totalTreeWidth + PADDING * 2, 640)
-  const bottomY = position(root, canvasWidth / 2, PADDING + HEADER_HEIGHT)
+  const bottomY = position(root, canvasWidth / 2, PADDING + HEADER_HEIGHT + 16)
   const canvasHeight = bottomY + PADDING
 
   const canvas = document.createElement('canvas')
@@ -279,11 +278,9 @@ export function exportStructureImage(options: {
 
   ctx.scale(SCALE, SCALE)
 
-  // Background
   ctx.fillStyle = palette.bg
   ctx.fillRect(0, 0, canvasWidth, canvasHeight)
 
-  // Header
   ctx.textAlign = 'center'
   ctx.textBaseline = 'top'
   ctx.fillStyle = palette.muted
@@ -294,13 +291,18 @@ export function exportStructureImage(options: {
   ctx.font = '600 20px "DM Sans", system-ui, sans-serif'
   ctx.fillText(sectionName, canvasWidth / 2, PADDING + 12)
 
-  // Tree
   drawConnectors(ctx, root, palette)
-  drawNodes(ctx, root, palette, dark)
+  drawNodes(ctx, root, palette)
 
-  // Trigger download
+  return {
+    dataUrl: canvas.toDataURL('image/png'),
+    filename: `${slugify(sectionName)}-structure.png`,
+  }
+}
+
+export function downloadStructureImage(dataUrl: string, filename: string) {
   const link = document.createElement('a')
-  link.download = `${slugify(sectionName)}-structure.png`
-  link.href = canvas.toDataURL('image/png')
+  link.download = filename
+  link.href = dataUrl
   link.click()
 }
