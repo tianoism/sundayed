@@ -21,6 +21,7 @@ import { formatName, hasDuplicateName, nameKey } from '../lib/formatName'
 import { duplicateNameMessage } from '../lib/nameErrors'
 import { DirectionalIcon, StandardIcon } from './ui'
 import { expandableNodeIds, reconcileExpandedNodes } from '../lib/structureExpansion'
+import { exportStructureImage } from '../lib/exportStructureImage'
 
 export default function StructurePage() {
   const { church, role } = useAuth()
@@ -304,11 +305,30 @@ export default function StructurePage() {
           <h1>Structure</h1>
           <p className="structure-subtitle">Customize your sections, hierarchy levels, and scheduling roles.</p>
         </div>
-        <div className="structure-heading-actions">
+       <div className="structure-heading-actions">
           {visibleNodes.length > 0 && (
             <>
               <button className="secondary-button" type="button" onClick={() => setExpanded(expandableNodeIds(visibleNodes))} disabled={busy}>Expand all</button>
               <button className="secondary-button" type="button" onClick={() => setExpanded(new Set())} disabled={busy}>Collapse all</button>
+              <button
+                className="secondary-button"
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  try {
+                    exportStructureImage({
+                      churchName: church?.name,
+                      sectionName: activeSection?.name ?? 'Church structure',
+                      nodes: visibleNodes,
+                    })
+                    announceAdded('Exported structure image')
+                  } catch (exportError) {
+                    setError(errorMessage(exportError))
+                  }
+                }}
+              >
+                Export PNG
+              </button>
             </>
           )}
           {isAdmin && (
