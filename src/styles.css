@@ -1401,3 +1401,22 @@ html[data-theme="dark"] .duplicate-summary a {
   width: 100%;
   min-width: 0;
 }
+
+.app-credits {
+  margin-top: 2rem;
+  padding: 1rem 0 0.5rem;
+  text-align: center;
+  font-size: 0.8125rem;
+  color: inherit;
+  opacity: 0.6;
+}
+
+.app-credits a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.app-credits a:hover {
+  opacity: 1;
+}
