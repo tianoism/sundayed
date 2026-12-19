@@ -81,17 +81,6 @@ function PublicFrame() {
       </header>
       {!supabase && <div className="setup-alert" role="alert">Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to your environment, then restart the app.</div>}
       <Outlet />
-  function PublicFrame() {
-  return (
-    <main className="page-shell">
-      <header className="topbar">
-        <Link className="brand" to="/login" aria-label="Sundayed home">
-          <span className="brand-mark" aria-hidden="true">s</span><span>sundayed</span>
-        </Link>
-        <div className="public-header-tools"><span className="topbar-note">A little more in sync</span><DisplayMenu /></div>
-      </header>
-      {!supabase && <div className="setup-alert" role="alert">Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to your environment, then restart the app.</div>}
-      <Outlet />
       <AppCredits />
     </main>
   )
@@ -505,7 +494,10 @@ function AppShell({ children, churchName, email, role }: { children: React.React
           </nav>
           <div className="sidebar-bottom"><span className="sidebar-spark"><StandardIcon name="sparkles" size={20} /></span><span>A little more<br />in sync.</span></div>
         </aside>
-        <main className="shell-content">{children}</main>
+        <main className="shell-content">
+          {children}
+          <AppCredits />
+        </main>
       </div>
     </div>
   )
@@ -539,6 +531,17 @@ function takePendingInviteReturn() {
   } catch {
     return null
   }
+}
+
+function AppCredits() {
+  return (
+    <footer className="app-credits">
+      <span>Sundayed · Made by </span>
+      <a href="https://github.com/tianoism/sundayed" target="_blank" rel="noopener noreferrer">
+        tianoism
+      </a>
+    </footer>
+  )
 }
 
 export default App
