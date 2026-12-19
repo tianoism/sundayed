@@ -150,7 +150,7 @@ for (let eventIndex = 0; eventIndex < eventSeeds.length; eventIndex += 1) {
     if (slotIndex < Math.ceil(sortedRoles.length * 0.7)) {
       const eligible = volunteers.filter((volunteer) => volunteer.active && volunteer_tags.some((link) => link.volunteer_id === volunteer.id && link.tag_id === role.tag_id))
       const volunteer = eligible[(slotIndex + eventIndex) % eligible.length]
-      assignments.push({ id: uuid(4000 + eventIndex * 40 + slotIndex), church_id: churchId, event_id: eventId, slot_id: slot.id, volunteer_id: volunteer.id, note: null })
+      assignments.push({ id: uuid(4000 + eventIndex * 40 + slotIndex), church_id: churchId, event_id: eventId, slot_id: slot.id, volunteer_id: volunteer.id })
     }
   }
 }
