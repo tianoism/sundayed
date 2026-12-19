@@ -5,8 +5,6 @@ type Palette = {
   bg: string
   cardBg: string
   cardBorder: string
-  rootBg: string
-  rootBorder: string
   text: string
   muted: string
   line: string
@@ -18,8 +16,6 @@ const LIGHT_PALETTE: Palette = {
   bg: '#fafaf9',
   cardBg: '#ffffff',
   cardBorder: '#d4d4d8',
-  rootBg: '#18181b',
-  rootBorder: '#18181b',
   text: '#18181b',
   muted: '#52525b',
   line: '#a1a1aa',
@@ -31,8 +27,6 @@ const DARK_PALETTE: Palette = {
   bg: '#121214',
   cardBg: '#18181b',
   cardBorder: '#3f3f46',
-  rootBg: '#222226',
-  rootBorder: '#52525b',
   text: '#f4f4f5',
   muted: '#c8c8d0',
   line: '#52525b',
@@ -44,7 +38,8 @@ type LayoutNode = {
   id: string
   title: string
   badge: string
-  isRoot?: boolean
+  isVirtualRoot?: boolean
+  stackChildrenVertically: boolean
   children: LayoutNode[]
   width: number
   height: number
@@ -54,13 +49,15 @@ type LayoutNode = {
 }
 
 const NODE_WIDTH = 176
-const NODE_HEIGHT = 64
-const ROOT_WIDTH = 240
-const ROOT_HEIGHT = 68
+const NODE_HEIGHT = 60
+const LEAF_WIDTH = 168
+const LEAF_HEIGHT = 50
 const H_GAP = 28
-const V_GAP = 54
-const PADDING = 48
-const HEADER_HEIGHT = 56
+const V_GAP = 44
+const LEAF_V_GAP = 10
+const LEAF_INDENT = 18
+const PADDING = 44
+const HEADER_HEIGHT = 64
 const SCALE = 2
 
 function isDarkMode(): boolean {
@@ -91,16 +88,21 @@ function buildTree(sectionName: string, nodes: MinistryNode[]): LayoutNode {
   for (const list of childrenByParent.values()) list.sort(bySort)
 
   function toLayout(node: MinistryNode): LayoutNode {
-    const children = (childrenByParent.get(node.id) ?? []).map(toLayout)
+    const rawChildren = childrenByParent.get(node.id) ?? []
+    const children = rawChildren.map(toLayout)
+    const allChildrenAreLeaves = children.length > 0 && children.every((child) => child.children.length === 0)
     const badge = node.level_label?.trim() || structureLevel(node)
+    const isLeaf = children.length === 0
+
     return {
       id: node.id,
       title: node.name,
       badge,
+      stackChildrenVertically: allChildrenAreLeaves,
       children,
-      width: NODE_WIDTH,
-      height: NODE_HEIGHT,
-      subtreeWidth: NODE_WIDTH,
+      width: isLeaf ? LEAF_WIDTH : NODE_WIDTH,
+      height: isLeaf ? LEAF_HEIGHT : NODE_HEIGHT,
+      subtreeWidth: isLeaf ? LEAF_WIDTH : NODE_WIDTH,
       x: 0,
       y: 0,
     }
@@ -109,12 +111,13 @@ function buildTree(sectionName: string, nodes: MinistryNode[]): LayoutNode {
   return {
     id: '__section_root__',
     title: sectionName,
-    badge: 'Section',
-    isRoot: true,
+    badge: '',
+    isVirtualRoot: true,
+    stackChildrenVertically: false,
     children: (childrenByParent.get(null) ?? []).map(toLayout),
-    width: ROOT_WIDTH,
-    height: ROOT_HEIGHT,
-    subtreeWidth: ROOT_WIDTH,
+    width: 0,
+    height: 0,
+    subtreeWidth: 0,
     x: 0,
     y: 0,
   }
@@ -125,6 +128,13 @@ function measure(node: LayoutNode): number {
     node.subtreeWidth = node.width
     return node.subtreeWidth
   }
+
+  if (node.stackChildrenVertically) {
+    const maxChildWidth = node.children.reduce((max, child) => Math.max(max, measure(child)), 0)
+    node.subtreeWidth = Math.max(node.width, LEAF_INDENT + maxChildWidth)
+    return node.subtreeWidth
+  }
+
   const childrenTotal =
     node.children.reduce((sum, child) => sum + measure(child), 0) +
     H_GAP * (node.children.length - 1)
@@ -137,18 +147,30 @@ function position(node: LayoutNode, centerX: number, topY: number): number {
   node.y = topY
   let maxBottom = topY + node.height
 
-  if (node.children.length > 0) {
-    const childrenTotal =
-      node.children.reduce((sum, child) => sum + child.subtreeWidth, 0) +
-      H_GAP * (node.children.length - 1)
-    let cursorX = centerX - childrenTotal / 2
-    const childTopY = topY + node.height + V_GAP
+  if (node.children.length === 0) return maxBottom
 
+  if (node.stackChildrenVertically) {
+    const stackLeftX = node.x + LEAF_INDENT
+    let cursorY = topY + node.height + 16
     for (const child of node.children) {
-      const childCenterX = cursorX + child.subtreeWidth / 2
-      maxBottom = Math.max(maxBottom, position(child, childCenterX, childTopY))
-      cursorX += child.subtreeWidth + H_GAP
+      child.x = stackLeftX
+      child.y = cursorY
+      maxBottom = Math.max(maxBottom, cursorY + child.height)
+      cursorY += child.height + LEAF_V_GAP
     }
+    return maxBottom
+  }
+
+  const childrenTotal =
+    node.children.reduce((sum, child) => sum + child.subtreeWidth, 0) +
+    H_GAP * (node.children.length - 1)
+  let cursorX = centerX - childrenTotal / 2
+  const childTopY = node.isVirtualRoot ? topY : topY + node.height + V_GAP
+
+  for (const child of node.children) {
+    const childCenterX = cursorX + child.subtreeWidth / 2
+    maxBottom = Math.max(maxBottom, position(child, childCenterX, childTopY))
+    cursorX += child.subtreeWidth + H_GAP
   }
 
   return maxBottom
@@ -187,14 +209,57 @@ function truncateText(ctx: CanvasRenderingContext2D, text: string, maxWidth: num
 function drawConnectors(ctx: CanvasRenderingContext2D, node: LayoutNode, palette: Palette) {
   if (node.children.length === 0) return
 
+  ctx.strokeStyle = palette.line
+  ctx.lineWidth = 1.5
+
+  if (node.isVirtualRoot) {
+    if (node.children.length > 1) {
+      const topRailY = node.y - 20
+      const firstX = node.children[0].x + node.children[0].width / 2
+      const lastX = node.children[node.children.length - 1].x + node.children[node.children.length - 1].width / 2
+      ctx.beginPath()
+      ctx.moveTo(firstX, topRailY)
+      ctx.lineTo(lastX, topRailY)
+      ctx.stroke()
+
+      for (const child of node.children) {
+        const childX = child.x + child.width / 2
+        ctx.beginPath()
+        ctx.moveTo(childX, topRailY)
+        ctx.lineTo(childX, child.y)
+        ctx.stroke()
+      }
+    }
+    for (const child of node.children) {
+      drawConnectors(ctx, child, palette)
+    }
+    return
+  }
+
+  if (node.stackChildrenVertically) {
+    const trunkX = node.x + LEAF_INDENT / 2
+    const lastChild = node.children[node.children.length - 1]
+    const lastMidY = lastChild.y + lastChild.height / 2
+
+    ctx.beginPath()
+    ctx.moveTo(trunkX, node.y + node.height)
+    ctx.lineTo(trunkX, lastMidY)
+    ctx.stroke()
+
+    for (const child of node.children) {
+      const midY = child.y + child.height / 2
+      ctx.beginPath()
+      ctx.moveTo(trunkX, midY)
+      ctx.lineTo(child.x, midY)
+      ctx.stroke()
+    }
+    return
+  }
+
   const parentX = node.x + node.width / 2
   const parentBottom = node.y + node.height
   const midY = parentBottom + V_GAP / 2
 
-  ctx.strokeStyle = palette.line
-  ctx.lineWidth = 1.5
-
-  // Vertical line down from parent
   ctx.beginPath()
   ctx.moveTo(parentX, parentBottom)
   ctx.lineTo(parentX, midY)
@@ -219,40 +284,43 @@ function drawConnectors(ctx: CanvasRenderingContext2D, node: LayoutNode, palette
   }
 }
 
-function drawNodes(ctx: CanvasRenderingContext2D, node: LayoutNode, palette: Palette, dark: boolean) {
-  roundRect(ctx, node.x, node.y, node.width, node.height, 10)
-  ctx.fillStyle = node.isRoot ? palette.rootBg : palette.cardBg
-  ctx.fill()
-  ctx.lineWidth = node.isRoot ? 1.5 : 1
-  ctx.strokeStyle = node.isRoot ? palette.rootBorder : palette.cardBorder
-  ctx.stroke()
+function drawNodes(ctx: CanvasRenderingContext2D, node: LayoutNode, palette: Palette) {
+  if (!node.isVirtualRoot) {
+    roundRect(ctx, node.x, node.y, node.width, node.height, 9)
+    ctx.fillStyle = palette.cardBg
+    ctx.fill()
+    ctx.lineWidth = 1
+    ctx.strokeStyle = palette.cardBorder
+    ctx.stroke()
 
-  const centerX = node.x + node.width / 2
-  const textColor = node.isRoot && !dark ? '#ffffff' : palette.text
+    const centerX = node.x + node.width / 2
 
-  // Title
-  ctx.fillStyle = textColor
-  ctx.font = node.isRoot ? '600 15px "DM Sans", system-ui, sans-serif' : '600 13px "DM Sans", system-ui, sans-serif'
-  ctx.textAlign = 'center'
-  ctx.textBaseline = 'middle'
-  ctx.fillText(truncateText(ctx, node.title, node.width - 20), centerX, node.y + (node.isRoot ? 26 : 24))
+    ctx.fillStyle = palette.text
+    ctx.font = '600 12.5px "DM Sans", system-ui, sans-serif'
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillText(
+      truncateText(ctx, node.title, node.width - 18),
+      centerX,
+      node.y + (node.height <= LEAF_HEIGHT ? 19 : 22)
+    )
 
-  // Badge pill
-  ctx.font = '500 10px "DM Sans", system-ui, sans-serif'
-  const badgeText = truncateText(ctx, node.badge.toUpperCase(), node.width - 36)
-  const pillW = ctx.measureText(badgeText).width + 14
-  const pillH = 18
-  const pillX = centerX - pillW / 2
-  const pillY = node.y + node.height - pillH - 10
+    ctx.font = '500 9.5px "DM Sans", system-ui, sans-serif'
+    const badgeText = truncateText(ctx, node.badge.toUpperCase(), node.width - 30)
+    const pillW = ctx.measureText(badgeText).width + 12
+    const pillH = 16
+    const pillX = centerX - pillW / 2
+    const pillY = node.y + node.height - pillH - 8
 
-  roundRect(ctx, pillX, pillY, pillW, pillH, 9)
-  ctx.fillStyle = node.isRoot && !dark ? 'rgba(255,255,255,0.16)' : palette.pillBg
-  ctx.fill()
-  ctx.fillStyle = node.isRoot && !dark ? '#f4f4f5' : palette.pillText
-  ctx.fillText(badgeText, centerX, pillY + pillH / 2 + 0.5)
+    roundRect(ctx, pillX, pillY, pillW, pillH, 8)
+    ctx.fillStyle = palette.pillBg
+    ctx.fill()
+    ctx.fillStyle = palette.pillText
+    ctx.fillText(badgeText, centerX, pillY + pillH / 2 + 0.5)
+  }
 
   for (const child of node.children) {
-    drawNodes(ctx, child, palette, dark)
+    drawNodes(ctx, child, palette)
   }
 }
 
