@@ -6,7 +6,6 @@ import {
   createVolunteer,
   deleteVolunteer,
   importVolunteerRows,
-  loadHouseholds,
   loadPeople,
   loadPeopleStatuses,
   loadPersonPastoralNotes,
@@ -19,7 +18,6 @@ import { errorMessage, useAuth } from '../lib/AuthContext'
 import { useDialogAccessibility } from '../lib/useDialogAccessibility'
 import type {
   ChurchTag,
-  Household,
   PeopleStatus,
   Person,
   PersonImportRow,
@@ -51,7 +49,6 @@ export default function VolunteersPage() {
   const [workspace, setWorkspace] = useState<VolunteerWorkspace>(emptyWorkspace)
   const [people, setPeople] = useState<Person[]>([])
   const [statuses, setStatuses] = useState<PeopleStatus[]>([])
-  const [households, setHouseholds] = useState<Household[]>([])
   const [sections, setSections] = useState<StructureSection[]>([])
   const [structureMembers, setStructureMembers] = useState<StructureMember[]>([])
   const [loading, setLoading] = useState(true)
@@ -59,7 +56,6 @@ export default function VolunteersPage() {
   const [error, setError] = useState('')
   const [search, setSearch] = useState('')
   const [tagFilter, setTagFilter] = useState('')
-  const [householdFilter, setHouseholdFilter] = useState('')
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
   const [editingVolunteer, setEditingVolunteer] = useState<Volunteer | null | undefined>(undefined)
   const [deleteTarget, setDeleteTarget] = useState<Volunteer | null>(null)
@@ -76,18 +72,16 @@ export default function VolunteersPage() {
     setLoading(true)
     setError('')
     try {
-      const [ws, peopleRows, statusRows, householdRows, sectionRows, memberRows] = await Promise.all([
+      const [ws, peopleRows, statusRows, sectionRows, memberRows] = await Promise.all([
         loadVolunteerWorkspace(church.id),
         loadPeople(church.id).catch(() => [] as Person[]),
         loadPeopleStatuses(church.id).catch(() => [] as PeopleStatus[]),
-        loadHouseholds(church.id).catch(() => [] as Household[]),
         loadStructureSections(church.id).catch(() => [] as StructureSection[]),
         loadStructureMembers(church.id).catch(() => [] as StructureMember[]),
       ])
       setWorkspace(ws)
       setPeople(peopleRows)
       setStatuses(statusRows)
-      setHouseholds(householdRows)
       setSections(sectionRows)
       setStructureMembers(memberRows)
     } catch (loadError) {
@@ -111,7 +105,6 @@ export default function VolunteersPage() {
 
   const tagById = useMemo(() => new Map(workspace.tags.map((tag) => [tag.id, tag])), [workspace.tags])
   const statusById = useMemo(() => new Map(statuses.map((status) => [status.id, status])), [statuses])
-  const householdById = useMemo(() => new Map(households.map((household) => [household.id, household])), [households])
 
   const personById = useMemo(() => {
     const map = new Map<string, Person>()
@@ -146,16 +139,14 @@ export default function VolunteersPage() {
         const targetStatusId = statusFilter.slice('status:'.length)
         if (person?.status_id !== targetStatusId) return false
       }
-      if (householdFilter && person?.household_id !== householdFilter) return false
       if (query) {
-        const householdName = person?.household_id ? householdById.get(person.household_id)?.name ?? '' : ''
-        const haystack = `${volunteer.name} ${volunteer.contact ?? ''} ${householdName}`.toLocaleLowerCase()
+        const haystack = `${volunteer.name} ${volunteer.contact ?? ''}`.toLocaleLowerCase()
         if (!haystack.includes(query)) return false
       }
       if (tagFilter && !(tagIdsByVolunteer.get(volunteer.id) ?? []).includes(tagFilter)) return false
       return true
     })
-  }, [sortedVolunteers, personById, statusFilter, volunteerPersonIds, householdFilter, householdById, search, tagFilter, tagIdsByVolunteer])
+  }, [sortedVolunteers, personById, statusFilter, volunteerPersonIds, search, tagFilter, tagIdsByVolunteer])
 
   async function withAction(action: () => Promise<void>) {
     setBusy(true)
@@ -258,9 +249,8 @@ export default function VolunteersPage() {
           notes: record.notes ?? '',
           tagNames: (record.tags ?? '').split(';').map((tag) => tag.trim()).filter(Boolean),
           statusSlug: record.status ? record.status.trim().toLocaleLowerCase() : undefined,
-          householdName: record.household ? record.household.trim() : undefined,
         }))
-        .filter((row) => row.name || row.contact || row.notes || row.tagNames.length > 0 || row.statusSlug || row.householdName)
+        .filter((row) => row.name || row.contact || row.notes || row.tagNames.length > 0 || row.statusSlug)
       setCsvPreview(buildCsvPreview(rows, workspace.volunteers, workspace.tags))
     } catch (parseError) {
       setCsvError(errorMessage(parseError))
@@ -290,11 +280,11 @@ export default function VolunteersPage() {
         <div>
           <p className="eyebrow"><span className="eyebrow-dot" /> DIRECTORY</p>
           <h1>People</h1>
-          <p>Your church’s people directory, households, and volunteer roles.</p>
+          <p>Your church’s people directory and ministry roles.</p>
         </div>
         <div className="volunteer-heading-actions">
           <button className="secondary-button" type="button" onClick={() => downloadCsvTemplate()} disabled={busy}>Download template</button>
-          <button className="secondary-button" type="button" onClick={() => exportPeople(filteredVolunteers, tagIdsByVolunteer, tagById, personById, statusById, householdById, volunteerPersonIds)} disabled={busy}>Export CSV</button>
+          <button className="secondary-button" type="button" onClick={() => exportPeople(filteredVolunteers, tagIdsByVolunteer, tagById, personById, statusById, volunteerPersonIds)} disabled={busy}>Export CSV</button>
           <button className="primary-button" type="button" onClick={() => setEditingVolunteer(null)} disabled={busy}>+ Add person</button>
         </div>
       </div>
@@ -326,7 +316,7 @@ export default function VolunteersPage() {
         <div className="volunteer-filters">
           <label className="volunteer-search">
             <StandardIcon name="search" />
-            <input type="search" autoComplete="off" placeholder="Search name, contact, or household" value={search} onChange={(event) => setSearch(event.target.value)} />
+            <input type="search" autoComplete="off" placeholder="Search name or contact" value={search} onChange={(event) => setSearch(event.target.value)} />
           </label>
           <label>
             <span className="sr-only">Filter by status</span>
@@ -340,17 +330,6 @@ export default function VolunteersPage() {
               ))}
             </select>
           </label>
-          {households.length > 0 && (
-            <label>
-              <span className="sr-only">Filter by household</span>
-              <select value={householdFilter} onChange={(event) => setHouseholdFilter(event.target.value)}>
-                <option value="">All households</option>
-                {households.map((household) => (
-                  <option key={household.id} value={household.id}>{household.name}</option>
-                ))}
-              </select>
-            </label>
-          )}
           <label>
             <span className="sr-only">Filter by tag</span>
             <select value={tagFilter} onChange={(event) => setTagFilter(event.target.value)}>
@@ -379,8 +358,7 @@ export default function VolunteersPage() {
                   <tr>
                     <th>Name <StandardIcon name="sortUp" size={16} /></th>
                     <th>Contact</th>
-                    <th>Household</th>
-                    <th>Tags</th>
+                    <th>Tags / Roles</th>
                     <th>Status</th>
                     <th aria-label="Actions" />
                   </tr>
@@ -389,7 +367,6 @@ export default function VolunteersPage() {
                   {filteredVolunteers.map((volunteer) => {
                     const person = personById.get(volunteer.id)
                     const statusLabel = person?.status_id ? statusById.get(person.status_id)?.name : undefined
-                    const householdLabel = person?.household_id ? householdById.get(person.household_id)?.name : undefined
                     return (
                       <PersonTableRow
                         key={volunteer.id}
@@ -397,7 +374,6 @@ export default function VolunteersPage() {
                         tagIds={tagIdsByVolunteer.get(volunteer.id) ?? []}
                         tagById={tagById}
                         statusLabel={statusLabel}
-                        householdLabel={householdLabel}
                         isVolunteer={volunteerPersonIds.has(volunteer.id)}
                         onEdit={() => setEditingVolunteer(volunteer)}
                         onArchive={() => void saveInactive(volunteer)}
@@ -412,7 +388,6 @@ export default function VolunteersPage() {
               {filteredVolunteers.map((volunteer) => {
                 const person = personById.get(volunteer.id)
                 const statusLabel = person?.status_id ? statusById.get(person.status_id)?.name : undefined
-                const householdLabel = person?.household_id ? householdById.get(person.household_id)?.name : undefined
                 return (
                   <PersonCard
                     key={volunteer.id}
@@ -420,7 +395,6 @@ export default function VolunteersPage() {
                     tagIds={tagIdsByVolunteer.get(volunteer.id) ?? []}
                     tagById={tagById}
                     statusLabel={statusLabel}
-                    householdLabel={householdLabel}
                     isVolunteer={volunteerPersonIds.has(volunteer.id)}
                     onEdit={() => setEditingVolunteer(volunteer)}
                     onArchive={() => void saveInactive(volunteer)}
@@ -438,7 +412,7 @@ export default function VolunteersPage() {
           <div>
             <p className="eyebrow">BULK ADD</p>
             <h2>Import from CSV</h2>
-            <p>Upload a spreadsheet with <strong>name, contact, notes, tags</strong> (optional <strong>status, household</strong>). Separate multiple tags with semicolons.</p>
+            <p>Upload a spreadsheet with <strong>name, contact, notes, tags</strong> (optional <strong>status</strong>). Separate multiple tags with semicolons.</p>
           </div>
           <span className="csv-icon"><StandardIcon name="upload" size={20} /></span>
         </div>
@@ -475,7 +449,7 @@ export default function VolunteersPage() {
             <div className="csv-preview-table-wrap">
               <table className="csv-preview-table">
                 <thead>
-                  <tr><th>Row</th><th>Name</th><th>Contact</th><th>Household</th><th>Tags</th><th>Preview</th></tr>
+                  <tr><th>Row</th><th>Name</th><th>Contact</th><th>Tags</th><th>Preview</th></tr>
                 </thead>
                 <tbody>
                   {csvPreview.rows.slice(0, 12).map((row) => (
@@ -483,7 +457,6 @@ export default function VolunteersPage() {
                       <td>{row.rowNumber}</td>
                       <td>{row.name || '—'}</td>
                       <td>{row.contact || '—'}</td>
-                      <td>{row.householdName || '—'}</td>
                       <td>{row.tagNames.join('; ') || '—'}</td>
                       <td>{row.name ? isDuplicateInFile(row, csvPreview, workspace.volunteers) ? 'Duplicate' : 'Create' : 'Missing name'}</td>
                     </tr>
@@ -543,7 +516,6 @@ function PersonTableRow({
   tagIds,
   tagById,
   statusLabel,
-  householdLabel,
   isVolunteer,
   onEdit,
   onArchive,
@@ -553,7 +525,6 @@ function PersonTableRow({
   tagIds: string[]
   tagById: Map<string, ChurchTag>
   statusLabel?: string
-  householdLabel?: string
   isVolunteer: boolean
   onEdit: () => void
   onArchive: () => void
@@ -563,7 +534,6 @@ function PersonTableRow({
     <tr>
       <td className="volunteer-name-cell">{volunteer.name}</td>
       <td>{volunteer.contact || '—'}</td>
-      <td>{householdLabel || '—'}</td>
       <td><PersonTagChips tagIds={tagIds} tagById={tagById} isVolunteer={isVolunteer} /></td>
       <td><StatusChip active={volunteer.active} statusLabel={statusLabel} /></td>
       <td>
@@ -582,7 +552,6 @@ function PersonCard({
   tagIds,
   tagById,
   statusLabel,
-  householdLabel,
   isVolunteer,
   onEdit,
   onArchive,
@@ -592,7 +561,6 @@ function PersonCard({
   tagIds: string[]
   tagById: Map<string, ChurchTag>
   statusLabel?: string
-  householdLabel?: string
   isVolunteer: boolean
   onEdit: () => void
   onArchive: () => void
@@ -603,7 +571,7 @@ function PersonCard({
       <div className="volunteer-card-heading">
         <div>
           <h3>{volunteer.name}</h3>
-          <p>{volunteer.contact || 'No contact provided'}{householdLabel ? ` · ${householdLabel}` : ''}</p>
+          <p>{volunteer.contact || 'No contact provided'}</p>
         </div>
         <StatusChip active={volunteer.active} statusLabel={statusLabel} />
       </div>
@@ -871,7 +839,7 @@ function isDuplicateInFile(row: PersonImportRow, preview: CsvPreview, volunteers
 }
 
 function downloadCsvTemplate() {
-  downloadFile('sundayed-people-template.csv', 'name,contact,notes,tags,status,household\r\n')
+  downloadFile('sundayed-people-template.csv', 'name,contact,notes,tags,status\r\n')
 }
 
 function exportPeople(
@@ -880,7 +848,6 @@ function exportPeople(
   tagById: Map<string, ChurchTag>,
   personById: Map<string, Person>,
   statusById: Map<string, PeopleStatus>,
-  householdById: Map<string, Household>,
   volunteerPersonIds: Set<string>
 ) {
   const rows = volunteers.map((volunteer) => {
@@ -892,7 +859,6 @@ function exportPeople(
       active: volunteer.active,
       volunteer: volunteerPersonIds.has(volunteer.id),
       status: person?.status_id ? statusById.get(person.status_id)?.name ?? '' : '',
-      household: person?.household_id ? householdById.get(person.household_id)?.name ?? '' : '',
       tags: (tagIdsByVolunteer.get(volunteer.id) ?? [])
         .map((id) => tagById.get(id)?.name)
         .filter((name): name is string => Boolean(name))
@@ -900,7 +866,7 @@ function exportPeople(
     }
   })
   const csv = Papa.unparse({
-    fields: ['name', 'contact', 'notes', 'active', 'volunteer', 'status', 'household', 'tags'],
+    fields: ['name', 'contact', 'notes', 'active', 'volunteer', 'status', 'tags'],
     data: rows,
   })
   downloadFile('sundayed-people.csv', csv)
