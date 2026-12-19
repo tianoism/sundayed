@@ -689,8 +689,8 @@ function TagsPanel({ tags, nodes, isAdmin, busy, tagName, setTagName, tagDuplica
 
   return (
     <section className="tags-panel">
-      <div className="panel-heading"><div><p className="eyebrow">SCHEDULING SKILLS</p><h2>Tags</h2></div><span className="count-label">{tags.length}</span></div>
-      <p className="panel-description">Tags identify which people can fill roles in scheduling-enabled sections.</p>
+      <div className="panel-heading"><div><p className="eyebrow">ROLES</p><h2>Tags</h2></div><span className="count-label">{tags.length}</span></div>
+      <p className="panel-description">Match people to roles used in scheduling.</p>
       {isAdmin && (
         <form className="tag-add-form" onSubmit={onAdd}>
           <label className="sr-only" htmlFor="new-tag">New tag name</label>
