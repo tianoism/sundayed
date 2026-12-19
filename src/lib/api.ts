@@ -465,7 +465,7 @@ export async function removeTeamMember(churchId: string, member: TeamMember, act
 async function loadAllVolunteers(churchId: string) {
   const rows: Volunteer[] = []
   for (let offset = 0; ; offset += 1000) {
-    const { data, error } = await client().from('volunteers')
+    const { data, error } = await client().from('people')
       .select('id, church_id, name, contact, notes, active')
       .eq('church_id', churchId)
       .order('name')
@@ -527,7 +527,7 @@ export async function createVolunteer(churchId: string, input: VolunteerInput): 
   const name = formatName(input.name)
   if (!name) throw new Error('Volunteer name is required.')
   try {
-    const { data, error } = await client().from('volunteers').insert({
+    const { data, error } = await client().from('people').insert({
       church_id: churchId,
       name,
       contact: input.contact.trim() || null,
@@ -548,7 +548,7 @@ export async function updateVolunteer(churchId: string, volunteer: Volunteer, in
   const name = formatName(input.name)
   if (!name) throw new Error('Volunteer name is required.')
   try {
-    const { data, error } = await client().from('volunteers').update({
+    const { data, error } = await client().from('people').update({
       name,
       contact: input.contact.trim() || null,
       notes: input.notes.trim() || null,
@@ -575,7 +575,7 @@ export async function deleteVolunteer(churchId: string, volunteer: Volunteer, ta
     if (error) throw error
     await logStructureActivity(churchId, 'tag_remove', 'volunteer', volunteer.id, { tag_id: tagId })
   }
-  const { error } = await client().from('volunteers').delete().eq('church_id', churchId).eq('id', volunteer.id)
+  const { error } = await client().from('people').delete().eq('church_id', churchId).eq('id', volunteer.id)
   if (error) throw error
   await logStructureActivity(churchId, 'delete', 'volunteer', volunteer.id, { name: volunteer.name })
 }
@@ -618,7 +618,7 @@ export async function importVolunteerRows(churchId: string, rows: VolunteerImpor
   let created = 0
   for (let offset = 0; offset < validRows.length; offset += 100) {
     const batch = validRows.slice(offset, offset + 100)
-    const { data, error } = await client().from('volunteers').insert(batch.map((row) => ({
+    const { data, error } = await client().from('people').insert(batch.map((row) => ({
       church_id: churchId,
       name: row.name,
       contact: row.contact.trim() || null,
@@ -707,7 +707,7 @@ export async function loadScheduleRange(churchId: string, fromDate: string, toDa
 export async function loadSlotAssignmentWorkspace(churchId: string, eventId: string, membershipId: string | null): Promise<SlotAssignmentWorkspace> {
   const [assignments, volunteers, volunteerTags, ministries, nodes, tags] = await Promise.all([
     loadPages<EventAssignmentRow>((from, to) => client().from('assignments').select('id, event_id, slot_id, volunteer_id').eq('event_id', eventId).order('slot_id').order('volunteer_id').range(from, to)),
-    loadPages<Volunteer>((from, to) => client().from('volunteers').select('id, church_id, name, contact, notes, active').eq('church_id', churchId).order('name').order('id').range(from, to)),
+    loadPages<Volunteer>((from, to) => client().from('people').select('id, church_id, name, contact, notes, active').eq('church_id', churchId).order('name').order('id').range(from, to)),
     loadPages<VolunteerTag>((from, to) => client().from('volunteer_tags').select('volunteer_id, tag_id, church_id').eq('church_id', churchId).order('volunteer_id').order('tag_id').range(from, to)),
     membershipId ? loadPages<MembershipMinistry>((from, to) => client().from('membership_ministries').select('membership_id, node_id, church_id').eq('church_id', churchId).eq('membership_id', membershipId).order('node_id').range(from, to)) : Promise.resolve([]),
     loadPages<MinistryNode>((from, to) => client().from('ministry_nodes').select(structureSelect).eq('church_id', churchId).order('id').range(from, to)),
@@ -932,7 +932,7 @@ export async function loadScheduleImageData(churchId: string, monthStart: string
   const volunteerIds = [...new Set(assignments.map((assignment) => assignment.volunteer_id))]
   const volunteers: VolunteerName[] = []
   for (let start = 0; start < volunteerIds.length; start += 200) {
-    const { data, error } = await client().from('volunteers').select('id, name')
+    const { data, error } = await client().from('people').select('id, name')
       .eq('church_id', churchId).in('id', volunteerIds.slice(start, start + 200)).order('name').order('id')
     if (error) throw error
     volunteers.push(...((data ?? []) as VolunteerName[]))
@@ -990,7 +990,7 @@ async function loadPages<T>(fetchPage: (from: number, to: number) => PromiseLike
 
 export async function loadBackupData(churchId: string): Promise<BackupData> {
   const [volunteers, volunteerTags, tags, nodes, events, slots, assignments, members, membershipMinistries] = await Promise.all([
-    loadPages<Volunteer>((from, to) => client().from('volunteers').select('id, church_id, name, contact, notes, active').eq('church_id', churchId).order('id').range(from, to)),
+    loadPages<Volunteer>((from, to) => client().from('people').select('id, church_id, name, contact, notes, active').eq('church_id', churchId).order('id').range(from, to)),
     loadPages<VolunteerTag>((from, to) => client().from('volunteer_tags').select('volunteer_id, tag_id, church_id').eq('church_id', churchId).order('volunteer_id').order('tag_id').range(from, to)),
     loadPages<ChurchTag>((from, to) => client().from('tags').select(tagSelect).eq('church_id', churchId).order('name').order('id').range(from, to)),
     loadPages<MinistryNode>((from, to) => client().from('ministry_nodes').select(structureSelect).eq('church_id', churchId).order('sort_order').order('id').range(from, to)),
