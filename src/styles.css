@@ -1420,3 +1420,27 @@ html[data-theme="dark"] .duplicate-summary a {
 .app-credits a:hover {
   opacity: 1;
 }
+
+[data-theme="dark"] .confirm-inline,
+.dark .confirm-inline {
+  background: #222226;
+  border-color: #3f3f46;
+  color: #f4f4f5;
+}
+
+[data-theme="dark"] .confirm-inline p,
+.dark .confirm-inline p {
+  color: #c8c8d0;
+}
+
+[data-theme="dark"] .confirm-inline strong,
+.dark .confirm-inline strong {
+  color: #f4f4f5;
+}
+
+[data-theme="dark"] .confirm-inline .cancel-button,
+.dark .confirm-inline .cancel-button {
+  background: #18181b;
+  color: #f4f4f5;
+  border-color: #3f3f46;
+}
