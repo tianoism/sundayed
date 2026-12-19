@@ -21,7 +21,7 @@ import { formatName, hasDuplicateName, nameKey } from '../lib/formatName'
 import { duplicateNameMessage } from '../lib/nameErrors'
 import { DirectionalIcon, StandardIcon } from './ui'
 import { expandableNodeIds, reconcileExpandedNodes } from '../lib/structureExpansion'
-import { exportStructureImage } from '../lib/exportStructureImage'
+import { downloadStructureImage, renderStructureImage } from '../lib/exportStructureImage'
 
 export default function StructurePage() {
   const { church, role } = useAuth()
@@ -32,6 +32,7 @@ export default function StructurePage() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
+  const [previewImage, setPreviewImage] = useState<{ dataUrl: string; filename: string } | null>(null)
   const [notice, setNotice] = useState('')
   const noticeTimer = useRef<number | null>(null)
   const [tagName, setTagName] = useState('')
@@ -316,12 +317,12 @@ export default function StructurePage() {
                 disabled={busy}
                 onClick={() => {
                   try {
-                    exportStructureImage({
+                    const result = renderStructureImage({
                       churchName: church?.name,
                       sectionName: activeSection?.name ?? 'Church structure',
                       nodes: visibleNodes,
                     })
-                    announceAdded('Exported structure image')
+                    setPreviewImage(result)
                   } catch (exportError) {
                     setError(errorMessage(exportError))
                   }
@@ -505,6 +506,79 @@ export default function StructurePage() {
           ) : null}
         </section>
       </div>
+      {previewImage && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Structure image preview"
+          onClick={() => setPreviewImage(null)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 1000,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '1rem',
+            background: 'rgba(0, 0, 0, 0.72)',
+          }}
+        >
+          <div
+            onClick={(event) => event.stopPropagation()}
+            style={{
+              width: '100%',
+              maxWidth: '960px',
+              maxHeight: '90vh',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '0.75rem',
+              padding: '1rem',
+              borderRadius: '12px',
+              border: '1px solid #3f3f46',
+              background: '#18181b',
+              color: '#f4f4f5',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '1rem' }}>
+              <strong>{previewImage.filename}</strong>
+              <div style={{ display: 'flex', gap: '0.5rem' }}>
+                <button
+                  className="primary-button heading-action"
+                  type="button"
+                  onClick={() => {
+                    downloadStructureImage(previewImage.dataUrl, previewImage.filename)
+                    announceAdded('Exported structure image')
+                  }}
+                >
+                  Download PNG
+                </button>
+                <button
+                  className="secondary-button"
+                  type="button"
+                  onClick={() => setPreviewImage(null)}
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+            <div
+              style={{
+                overflow: 'auto',
+                borderRadius: '8px',
+                border: '1px solid #27272a',
+                background: '#121214',
+                padding: '0.5rem',
+              }}
+            >
+              <img
+                src={previewImage.dataUrl}
+                alt="Structure hierarchy preview"
+                style={{ display: 'block', maxWidth: '100%', height: 'auto', margin: '0 auto' }}
+              />
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   )
 }
