@@ -81,6 +81,18 @@ function PublicFrame() {
       </header>
       {!supabase && <div className="setup-alert" role="alert">Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to your environment, then restart the app.</div>}
       <Outlet />
+  function PublicFrame() {
+  return (
+    <main className="page-shell">
+      <header className="topbar">
+        <Link className="brand" to="/login" aria-label="Sundayed home">
+          <span className="brand-mark" aria-hidden="true">s</span><span>sundayed</span>
+        </Link>
+        <div className="public-header-tools"><span className="topbar-note">A little more in sync</span><DisplayMenu /></div>
+      </header>
+      {!supabase && <div className="setup-alert" role="alert">Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to your environment, then restart the app.</div>}
+      <Outlet />
+      <AppCredits />
     </main>
   )
 }
