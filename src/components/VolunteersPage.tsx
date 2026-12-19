@@ -118,13 +118,12 @@ export default function VolunteersPage() {
   )
 
   const volunteerPersonIds = useMemo(() => {
-    const ids = new Set<string>()
-    for (const link of workspace.volunteerTags) ids.add(link.volunteer_id)
-    for (const member of structureMembers) {
-      if (schedulingSectionIds.size === 0) ids.add(member.person_id)
-    }
-    return ids
-  }, [workspace.volunteerTags, structureMembers, schedulingSectionIds])
+  const ids = new Set<string>()
+  for (const link of workspace.volunteerTags) {
+    ids.add(link.volunteer_id)
+  }
+  return ids
+}, [workspace.volunteerTags])
 
   const sortedVolunteers = useMemo(() => [...workspace.volunteers].sort((a, b) => a.name.localeCompare(b.name)), [workspace.volunteers])
 
