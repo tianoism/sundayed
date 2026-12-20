@@ -25,7 +25,13 @@ import { formatName, hasDuplicateName, nameKey } from '../lib/formatName'
 import { duplicateNameMessage } from '../lib/nameErrors'
 import { DirectionalIcon, StandardIcon } from './ui'
 import { expandableNodeIds, reconcileExpandedNodes } from '../lib/structureExpansion'
-import { downloadStructureImage, renderStructureImage } from '../lib/exportStructureImage'
+import {
+  DEFAULT_STRUCTURE_IMAGE_FIELDS,
+  downloadStructureImage,
+  renderStructureImage,
+  type StructureImageFields,
+  type StructureImageMember,
+} from '../lib/exportStructureImage'
 
 export default function StructurePage() {
   const { church, role } = useAuth()
@@ -39,6 +45,7 @@ export default function StructurePage() {
   const [error, setError] = useState('')
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const [previewImage, setPreviewImage] = useState<{ dataUrl: string; filename: string } | null>(null)
+  const [exportFields, setExportFields] = useState<StructureImageFields>(DEFAULT_STRUCTURE_IMAGE_FIELDS)
   const [notice, setNotice] = useState('')
   const noticeTimer = useRef<number | null>(null)
   const [tagName, setTagName] = useState('')
@@ -321,6 +328,41 @@ export default function StructurePage() {
     return map
   }, [structureMembers])
 
+  const exportMembersByNodeId = useMemo(() => {
+    const map = new Map<string, StructureImageMember[]>()
+    for (const member of structureMembers) {
+      const person = peopleById.get(member.person_id)
+      if (!person) continue
+      const list = map.get(member.node_id) ?? []
+      list.push({ name: person.name, roleLabel: member.role_label })
+      map.set(member.node_id, list)
+    }
+    for (const list of map.values()) {
+      list.sort((a, b) => a.name.localeCompare(b.name))
+    }
+    return map
+  }, [peopleById, structureMembers])
+
+  function toggleExportField(key: keyof StructureImageFields) {
+    const next: StructureImageFields = { ...exportFields, [key]: !exportFields[key] }
+    if (key === 'showMembers' && !next.showMembers) next.showMemberRole = false
+    if (key === 'showMemberRole' && next.showMemberRole) next.showMembers = true
+    setExportFields(next)
+    try {
+      setPreviewImage(
+        renderStructureImage({
+          churchName: church?.name,
+          sectionName: activeSection?.name ?? 'Church structure',
+          nodes: visibleNodes,
+          membersByNodeId: exportMembersByNodeId,
+          fields: next,
+        })
+      )
+    } catch (exportError) {
+      setError(errorMessage(exportError))
+    }
+  }
+
   const roots = useMemo(() => visibleNodes.filter((node) => node.parent_id === null).sort(bySort), [visibleNodes])
   const childrenByParent = useMemo(() => {
     const map = new Map<string, MinistryNode[]>()
@@ -366,6 +408,8 @@ export default function StructurePage() {
                       churchName: church?.name,
                       sectionName: activeSection?.name ?? 'Church structure',
                       nodes: visibleNodes,
+                      membersByNodeId: exportMembersByNodeId,
+                      fields: exportFields,
                     })
                     setPreviewImage(result)
                   } catch (exportError) {
@@ -610,6 +654,57 @@ export default function StructurePage() {
                   Close
                 </button>
               </div>
+            </div>
+            <div
+              style={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                gap: '0.65rem 1.1rem',
+                padding: '0.25rem 0',
+                fontSize: '0.88rem',
+              }}
+            >
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={exportFields.showChurchName}
+                  onChange={() => toggleExportField('showChurchName')}
+                />
+                Church name
+              </label>
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={exportFields.showNodeName}
+                  onChange={() => toggleExportField('showNodeName')}
+                />
+                Item name
+              </label>
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={exportFields.showLevelLabel}
+                  onChange={() => toggleExportField('showLevelLabel')}
+                />
+                Level label
+              </label>
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={exportFields.showMembers}
+                  onChange={() => toggleExportField('showMembers')}
+                />
+                Assigned people
+              </label>
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', cursor: exportFields.showMembers ? 'pointer' : 'not-allowed', opacity: exportFields.showMembers ? 1 : 0.55 }}>
+                <input
+                  type="checkbox"
+                  checked={exportFields.showMemberRole}
+                  disabled={!exportFields.showMembers}
+                  onChange={() => toggleExportField('showMemberRole')}
+                />
+                Person role
+              </label>
             </div>
             <div
               style={{
