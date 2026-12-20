@@ -235,6 +235,28 @@ export async function renameMinistryNode(churchId: string, node: MinistryNode, n
   }
 }
 
+export async function updateMinistryNodeLevel(
+  churchId: string,
+  node: MinistryNode,
+  levelLabel: string | null
+): Promise<MinistryNode> {
+  const cleanLabel = levelLabel ? formatName(levelLabel) : null
+  const { data, error } = await client()
+    .from('ministry_nodes')
+    .update({ level_label: cleanLabel || null })
+    .eq('church_id', churchId)
+    .eq('id', node.id)
+    .select(structureSelect)
+    .single()
+  if (error) throw error
+  const updated = data as MinistryNode
+  await logStructureActivity(churchId, 'update', 'ministry_node', node.id, {
+    level_label_from: node.level_label ?? null,
+    level_label_to: updated.level_label ?? null,
+  })
+  return updated
+}
+
 export async function setMinistryNodeTag(churchId: string, node: MinistryNode, tagId: string | null): Promise<MinistryNode> {
   if (tagId && node.tag_id === null) {
     const { count, error: childError } = await client().from('ministry_nodes').select('id', { count: 'exact', head: true }).eq('church_id', churchId).eq('parent_id', node.id)
