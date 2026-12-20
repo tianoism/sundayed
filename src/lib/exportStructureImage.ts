@@ -1,6 +1,27 @@
 import type { MinistryNode } from './types'
 import { structureLevel } from './structureLevel'
 
+export type StructureImageFields = {
+  showChurchName: boolean
+  showNodeName: boolean
+  showLevelLabel: boolean
+  showMembers: boolean
+  showMemberRole: boolean
+}
+
+export type StructureImageMember = {
+  name: string
+  roleLabel?: string | null
+}
+
+export const DEFAULT_STRUCTURE_IMAGE_FIELDS: StructureImageFields = {
+  showChurchName: true,
+  showNodeName: true,
+  showLevelLabel: true,
+  showMembers: true,
+  showMemberRole: false,
+}
+
 type Palette = {
   bg: string
   cardBg: string
@@ -10,6 +31,7 @@ type Palette = {
   line: string
   pillBg: string
   pillText: string
+  divider: string
 }
 
 const LIGHT_PALETTE: Palette = {
@@ -21,6 +43,7 @@ const LIGHT_PALETTE: Palette = {
   line: '#a1a1aa',
   pillBg: '#f4f4f5',
   pillText: '#3f3f46',
+  divider: '#e4e4e7',
 }
 
 const DARK_PALETTE: Palette = {
@@ -32,12 +55,14 @@ const DARK_PALETTE: Palette = {
   line: '#52525b',
   pillBg: '#27272a',
   pillText: '#e4e4e7',
+  divider: '#2e2e33',
 }
 
 type LayoutNode = {
   id: string
   title: string
   badge: string
+  memberLines: string[]
   isVirtualRoot?: boolean
   stackChildrenVertically: boolean
   children: LayoutNode[]
@@ -48,17 +73,19 @@ type LayoutNode = {
   y: number
 }
 
-const NODE_WIDTH = 176
-const NODE_HEIGHT = 60
-const LEAF_WIDTH = 168
-const LEAF_HEIGHT = 50
+const NODE_WIDTH = 188
+const LEAF_WIDTH = 178
 const H_GAP = 28
 const V_GAP = 44
 const LEAF_V_GAP = 10
 const LEAF_INDENT = 18
 const PADDING = 44
-const HEADER_HEIGHT = 64
 const SCALE = 2
+const CARD_PAD_Y = 10
+const TITLE_HEIGHT = 18
+const BADGE_HEIGHT = 16
+const MEMBER_LINE_HEIGHT = 15
+const ROW_GAP = 6
 
 function isDarkMode(): boolean {
   const root = document.documentElement
@@ -77,7 +104,43 @@ function slugify(value: string) {
     .replace(/^-+|-+$/g, '') || 'structure'
 }
 
-function buildTree(sectionName: string, nodes: MinistryNode[]): LayoutNode {
+function formatMemberLines(
+  members: StructureImageMember[] | undefined,
+  fields: StructureImageFields
+): string[] {
+  if (!fields.showMembers || !members?.length) return []
+  return members.map((member) => {
+    const role = member.roleLabel?.trim()
+    if (fields.showMemberRole && role) return `${member.name} — ${role}`
+    return member.name
+  })
+}
+
+function computeNodeHeight(
+  memberLines: string[],
+  fields: StructureImageFields
+): number {
+  const blocks: number[] = []
+  if (fields.showNodeName) blocks.push(TITLE_HEIGHT)
+  if (fields.showLevelLabel) blocks.push(BADGE_HEIGHT)
+  if (memberLines.length > 0) {
+    blocks.push(memberLines.length * MEMBER_LINE_HEIGHT + 6)
+  }
+
+  if (blocks.length === 0) return 38
+
+  const contentHeight =
+    blocks.reduce((sum, h) => sum + h, 0) +
+    ROW_GAP * Math.max(blocks.length - 1, 0)
+  return CARD_PAD_Y * 2 + contentHeight
+}
+
+function buildTree(
+  sectionName: string,
+  nodes: MinistryNode[],
+  membersByNodeId: Map<string, StructureImageMember[]>,
+  fields: StructureImageFields
+): LayoutNode {
   const childrenByParent = new Map<string | null, MinistryNode[]>()
   for (const node of nodes) {
     const key = node.parent_id && nodes.some((item) => item.id === node.parent_id) ? node.parent_id : null
@@ -93,16 +156,20 @@ function buildTree(sectionName: string, nodes: MinistryNode[]): LayoutNode {
     const allChildrenAreLeaves = children.length > 0 && children.every((child) => child.children.length === 0)
     const badge = node.level_label?.trim() || structureLevel(node)
     const isLeaf = children.length === 0
+    const memberLines = formatMemberLines(membersByNodeId.get(node.id), fields)
+    const width = isLeaf ? LEAF_WIDTH : NODE_WIDTH
+    const height = computeNodeHeight(memberLines, fields)
 
     return {
       id: node.id,
       title: node.name,
       badge,
+      memberLines,
       stackChildrenVertically: allChildrenAreLeaves,
       children,
-      width: isLeaf ? LEAF_WIDTH : NODE_WIDTH,
-      height: isLeaf ? LEAF_HEIGHT : NODE_HEIGHT,
-      subtreeWidth: isLeaf ? LEAF_WIDTH : NODE_WIDTH,
+      width,
+      height,
+      subtreeWidth: width,
       x: 0,
       y: 0,
     }
@@ -112,6 +179,7 @@ function buildTree(sectionName: string, nodes: MinistryNode[]): LayoutNode {
     id: '__section_root__',
     title: sectionName,
     badge: '',
+    memberLines: [],
     isVirtualRoot: true,
     stackChildrenVertically: false,
     children: (childrenByParent.get(null) ?? []).map(toLayout),
@@ -284,7 +352,12 @@ function drawConnectors(ctx: CanvasRenderingContext2D, node: LayoutNode, palette
   }
 }
 
-function drawNodes(ctx: CanvasRenderingContext2D, node: LayoutNode, palette: Palette) {
+function drawNodes(
+  ctx: CanvasRenderingContext2D,
+  node: LayoutNode,
+  palette: Palette,
+  fields: StructureImageFields
+) {
   if (!node.isVirtualRoot) {
     roundRect(ctx, node.x, node.y, node.width, node.height, 9)
     ctx.fillStyle = palette.cardBg
@@ -294,33 +367,69 @@ function drawNodes(ctx: CanvasRenderingContext2D, node: LayoutNode, palette: Pal
     ctx.stroke()
 
     const centerX = node.x + node.width / 2
+    let cursorY = node.y + CARD_PAD_Y
+    let drewAbove = false
 
-    ctx.fillStyle = palette.text
-    ctx.font = '600 12.5px "DM Sans", system-ui, sans-serif'
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
-    ctx.fillText(
-      truncateText(ctx, node.title, node.width - 18),
-      centerX,
-      node.y + (node.height <= LEAF_HEIGHT ? 19 : 22)
-    )
 
-    ctx.font = '500 9.5px "DM Sans", system-ui, sans-serif'
-    const badgeText = truncateText(ctx, node.badge.toUpperCase(), node.width - 30)
-    const pillW = ctx.measureText(badgeText).width + 12
-    const pillH = 16
-    const pillX = centerX - pillW / 2
-    const pillY = node.y + node.height - pillH - 8
+    if (fields.showNodeName) {
+      ctx.fillStyle = palette.text
+      ctx.font = '600 12.5px "DM Sans", system-ui, sans-serif'
+      ctx.fillText(
+        truncateText(ctx, node.title, node.width - 18),
+        centerX,
+        cursorY + TITLE_HEIGHT / 2
+      )
+      cursorY += TITLE_HEIGHT
+      drewAbove = true
+    }
 
-    roundRect(ctx, pillX, pillY, pillW, pillH, 8)
-    ctx.fillStyle = palette.pillBg
-    ctx.fill()
-    ctx.fillStyle = palette.pillText
-    ctx.fillText(badgeText, centerX, pillY + pillH / 2 + 0.5)
+    if (fields.showLevelLabel) {
+      if (drewAbove) cursorY += ROW_GAP
+      ctx.font = '500 9.5px "DM Sans", system-ui, sans-serif'
+      const badgeText = truncateText(ctx, node.badge.toUpperCase(), node.width - 30)
+      const pillW = ctx.measureText(badgeText).width + 12
+      const pillX = centerX - pillW / 2
+
+      roundRect(ctx, pillX, cursorY, pillW, BADGE_HEIGHT, 8)
+      ctx.fillStyle = palette.pillBg
+      ctx.fill()
+      ctx.fillStyle = palette.pillText
+      ctx.fillText(badgeText, centerX, cursorY + BADGE_HEIGHT / 2 + 0.5)
+      cursorY += BADGE_HEIGHT
+      drewAbove = true
+    }
+
+    if (node.memberLines.length > 0) {
+      if (drewAbove) {
+        cursorY += ROW_GAP
+        ctx.strokeStyle = palette.divider
+        ctx.lineWidth = 1
+        ctx.beginPath()
+        ctx.moveTo(node.x + 12, cursorY)
+        ctx.lineTo(node.x + node.width - 12, cursorY)
+        ctx.stroke()
+        cursorY += 5
+      } else {
+        cursorY += 3
+      }
+
+      ctx.fillStyle = palette.muted
+      ctx.font = '500 11px "DM Sans", system-ui, sans-serif'
+      for (const line of node.memberLines) {
+        ctx.fillText(
+          truncateText(ctx, line, node.width - 20),
+          centerX,
+          cursorY + MEMBER_LINE_HEIGHT / 2
+        )
+        cursorY += MEMBER_LINE_HEIGHT
+      }
+    }
   }
 
   for (const child of node.children) {
-    drawNodes(ctx, child, palette)
+    drawNodes(ctx, child, palette, fields)
   }
 }
 
@@ -328,14 +437,22 @@ export function renderStructureImage(options: {
   churchName?: string
   sectionName: string
   nodes: MinistryNode[]
+  membersByNodeId?: Map<string, StructureImageMember[]>
+  fields?: Partial<StructureImageFields>
 }): { dataUrl: string; filename: string } {
   const { churchName, sectionName, nodes } = options
+  const membersByNodeId = options.membersByNodeId ?? new Map<string, StructureImageMember[]>()
+  const fields: StructureImageFields = {
+    ...DEFAULT_STRUCTURE_IMAGE_FIELDS,
+    ...options.fields,
+  }
   const palette = isDarkMode() ? DARK_PALETTE : LIGHT_PALETTE
+  const headerHeight = fields.showChurchName ? 64 : 44
 
-  const root = buildTree(sectionName, nodes)
+  const root = buildTree(sectionName, nodes, membersByNodeId, fields)
   const totalTreeWidth = measure(root)
   const canvasWidth = Math.max(totalTreeWidth + PADDING * 2, 640)
-  const bottomY = position(root, canvasWidth / 2, PADDING + HEADER_HEIGHT + 16)
+  const bottomY = position(root, canvasWidth / 2, PADDING + headerHeight + 16)
   const canvasHeight = bottomY + PADDING
 
   const canvas = document.createElement('canvas')
@@ -351,16 +468,22 @@ export function renderStructureImage(options: {
 
   ctx.textAlign = 'center'
   ctx.textBaseline = 'top'
-  ctx.fillStyle = palette.muted
-  ctx.font = '600 11px "DM Sans", system-ui, sans-serif'
-  ctx.fillText((churchName || 'SUNDAYED').toUpperCase(), canvasWidth / 2, PADDING - 6)
+  if (fields.showChurchName) {
+    ctx.fillStyle = palette.muted
+    ctx.font = '600 11px "DM Sans", system-ui, sans-serif'
+    ctx.fillText((churchName || 'SUNDAYED').toUpperCase(), canvasWidth / 2, PADDING - 6)
 
-  ctx.fillStyle = palette.text
-  ctx.font = '600 20px "DM Sans", system-ui, sans-serif'
-  ctx.fillText(sectionName, canvasWidth / 2, PADDING + 12)
+    ctx.fillStyle = palette.text
+    ctx.font = '600 20px "DM Sans", system-ui, sans-serif'
+    ctx.fillText(sectionName, canvasWidth / 2, PADDING + 12)
+  } else {
+    ctx.fillStyle = palette.text
+    ctx.font = '600 20px "DM Sans", system-ui, sans-serif'
+    ctx.fillText(sectionName, canvasWidth / 2, PADDING)
+  }
 
   drawConnectors(ctx, root, palette)
-  drawNodes(ctx, root, palette)
+  drawNodes(ctx, root, palette, fields)
 
   return {
     dataUrl: canvas.toDataURL('image/png'),
