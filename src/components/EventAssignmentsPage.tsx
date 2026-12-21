@@ -9,6 +9,8 @@ import { DirectionalIcon } from './ui'
 
 type PageData = Awaited<ReturnType<typeof loadAssignmentPageData>>
 
+const GUEST_OPTION_VALUE = '__guest__'
+
 export default function EventAssignmentsPage() {
   const { id = '' } = useParams()
   const { church, membership, role } = useAuth()
@@ -32,12 +34,7 @@ export default function EventAssignmentsPage() {
     try {
       const next = await loadAssignmentPageData(church.id, id, membership?.id ?? null)
       setData(next)
-      setRowState((current) => Object.fromEntries(Object.entries(current).map(([slotId, value]) => [slotId, { ...value, error: '' }])) )
-      if (!next.slots.length) console.warn('[Sundayed] Assignment page loaded 0 roles')
-      if (!next.assignments.length) console.warn('[Sundayed] Assignment page loaded 0 assignments')
-      if (!next.volunteers.some((volunteer) => volunteer.active)) console.warn('[Sundayed] Assignment page loaded 0 active volunteers')
-      const totalCandidates = next.slots.reduce((total, slot) => total + assignmentCandidates(next.volunteers, next.volunteerTags, slot.tag_id, next.assignments.find((item) => item.slot_id === slot.id)?.volunteer_id ?? null).length, 0)
-      if (next.slots.length && !totalCandidates) console.warn(`[Sundayed] Assignment page loaded 0 candidates across ${next.slots.length} roles`)
+      setRowState((current) => Object.fromEntries(Object.entries(current).map(([slotId, value]) => [slotId, { ...value, error: '' }])))
     } catch (error) {
       setLoadError(errorMessage(error))
       setData(null)
@@ -69,12 +66,12 @@ export default function EventAssignmentsPage() {
     requestAnimationFrame(() => document.getElementById(`event-role-${target}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }))
   }, [data, loading, searchParams])
 
-  async function saveAssignment(slot: EventSlot, volunteerId: string | null) {
+  async function saveAssignment(slot: EventSlot, volunteerId: string | null, customName: string | null = null) {
     if (!data || !church) return
     setRowState((current) => ({ ...current, [slot.id]: { ...(current[slot.id] ?? { saving: false, message: '', error: '' }), saving: true, message: 'Saving…', error: '' } }))
     try {
       const existing = data.assignments.find((assignment) => assignment.slot_id === slot.id)
-      const saved = await setSlotAssignment(church.id, data.event.id, slot.id, existing, volunteerId)
+      const saved = await setSlotAssignment(church.id, data.event.id, slot.id, existing, volunteerId, customName)
       setData((current) => {
         if (!current) return current
         const assignments = current.assignments.filter((assignment) => assignment.slot_id !== slot.id)
@@ -82,12 +79,12 @@ export default function EventAssignmentsPage() {
         return { ...current, assignments }
       })
       await refresh()
-      setRowState((current) => ({ ...current, [slot.id]: { ...(current[slot.id] ?? { search: '' }), saving: false, message: 'Saved', error: '' } }))
+      setRowState((current) => ({ ...current, [slot.id]: { saving: false, message: 'Saved', error: '' } }))
       window.setTimeout(() => setRowState((current) => current[slot.id]?.message === 'Saved' ? { ...current, [slot.id]: { ...current[slot.id], message: '', saving: false } } : current), 1800)
     } catch (saveError) {
       await refresh()
       const message = assignmentErrorMessage(saveError)
-      setRowState((current) => ({ ...current, [slot.id]: { ...(current[slot.id] ?? { saving: false, message: '', error: '' }), saving: false, message: '', error: message } }))
+      setRowState((current) => ({ ...current, [slot.id]: { saving: false, message: '', error: message } }))
     }
   }
 
@@ -152,7 +149,7 @@ export default function EventAssignmentsPage() {
         <header><p className="eyebrow">MINISTRY</p><h2>{group.name}</h2></header>
         {group.branches.map((branch) => <div className="assignment-branch" key={branch.name}>
           <h3>{branch.name}</h3>
-          <div className="assignment-roles">{branch.roles.map((slot) => <AssignmentRole key={slot.id} slot={slot} data={data} editable={canEdit(slot)} rowState={rowState[slot.id]} onSave={(value) => void saveAssignment(slot, value)} onRemove={() => setRemoveRoleId(slot.id)} removing={removeRoleId === slot.id} removingBusy={busyAction} onConfirmRemove={() => void confirmRemove(slot)} onCancelRemove={() => setRemoveRoleId(null)} />)}</div>
+          <div className="assignment-roles">{branch.roles.map((slot) => <AssignmentRole key={slot.id} slot={slot} data={data} editable={canEdit(slot)} rowState={rowState[slot.id]} onSave={(volunteerId, customName) => void saveAssignment(slot, volunteerId, customName)} onRemove={() => setRemoveRoleId(slot.id)} removing={removeRoleId === slot.id} removingBusy={busyAction} onConfirmRemove={() => void confirmRemove(slot)} onCancelRemove={() => setRemoveRoleId(null)} />)}</div>
         </div>)}
       </section>)}</div>
     </>}
@@ -160,35 +157,86 @@ export default function EventAssignmentsPage() {
 }
 
 function AssignmentRole({ slot, data, editable, rowState, onSave, onRemove, removing, removingBusy, onConfirmRemove, onCancelRemove }: {
-  slot: EventSlot; data: PageData; editable: boolean; rowState?: { saving: boolean; message: string; error: string }; onSave: (volunteerId: string | null) => void; onRemove: () => void; removing: boolean; removingBusy: boolean; onConfirmRemove: () => void; onCancelRemove: () => void
+  slot: EventSlot; data: PageData; editable: boolean; rowState?: { saving: boolean; message: string; error: string }; onSave: (volunteerId: string | null, customName?: string | null) => void; onRemove: () => void; removing: boolean; removingBusy: boolean; onConfirmRemove: () => void; onCancelRemove: () => void
 }) {
   const assignment = data.assignments.find((item) => item.slot_id === slot.id)
-  const current = assignment ? data.volunteers.find((volunteer) => volunteer.id === assignment.volunteer_id) : undefined
+  const isGuestAssigned = Boolean(assignment && !assignment.volunteer_id && assignment.custom_name)
+  const [guestMode, setGuestMode] = useState(isGuestAssigned)
+  const [guestName, setGuestName] = useState(assignment?.custom_name ?? '')
+
+  useEffect(() => {
+    setGuestMode(Boolean(assignment && !assignment.volunteer_id && assignment.custom_name))
+    setGuestName(assignment?.custom_name ?? '')
+  }, [assignment?.volunteer_id, assignment?.custom_name])
+
+  const current = assignment?.volunteer_id ? data.volunteers.find((volunteer) => volunteer.id === assignment.volunteer_id) : undefined
   const tagName = data.tags.find((tag) => tag.id === slot.tag_id)?.name ?? 'unknown tag'
   const candidates = assignmentCandidates(data.volunteers, data.volunteerTags, slot.tag_id, assignment?.volunteer_id ?? null)
-  const collisions = overlappingRoles(data.assignments, data.slots, slot.id)
-  const currentCollision = assignment ? collisions.get(assignment.volunteer_id) ?? [] : []
+  const collisions = overlappingRoles(data.assignments.filter((item): item is ScheduleImageAssignment & { volunteer_id: string } => Boolean(item.volunteer_id)), data.slots, slot.id)
+  const currentCollision = assignment?.volunteer_id ? collisions.get(assignment.volunteer_id) ?? [] : []
+
+  function handleGuestSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const clean = guestName.trim()
+    if (!clean) return
+    onSave(null, clean)
+  }
 
   return <article className="assignment-role-row" id={`event-role-${slot.id}`}>
     <div className="assignment-role-info"><strong>{slot.label}</strong>{slot.tag_id ? <span>{tagName}</span> : <span className="assignment-no-tag"><Link to="/structure">This role has no tag. Set one on the Structure page.</Link></span>}</div>
     {editable ? <div className="assignment-role-control">
-      <label className="visually-hidden" htmlFor={`volunteer-${slot.id}`}>Assign volunteer to {slot.label}</label>
-      <select id={`volunteer-${slot.id}`} value={assignment?.volunteer_id ?? ''} disabled={rowState?.saving || (!candidates.length)} onChange={(event) => onSave(event.target.value || null)}>
-        <option value="">{!slot.tag_id ? candidates.length ? 'Choose an active volunteer (no tag filter)' : 'No active volunteers available' : candidates.length ? 'Choose a volunteer…' : `No active volunteers have the tag ${tagName}`}</option>
-        {candidates.map((volunteer) => {
-          const occupiedRoles = collisions.get(volunteer.id) ?? []
-          return <option key={volunteer.id} value={volunteer.id} disabled={!data.event.allow_overlap && occupiedRoles.length > 0 && volunteer.id !== assignment?.volunteer_id}>{overlapOptionLabel(volunteer.name, occupiedRoles)}</option>
-        })}
-      </select>
-      {slot.tag_id && candidates.length === 0 && <p className="assignment-empty-candidates">No active volunteers have the tag {tagName}. <Link to="/volunteers">Open Volunteers</Link></p>}
-      {!slot.tag_id && candidates.length === 0 && <p className="assignment-empty-candidates">This role has no tag. Set one on the <Link to="/structure">Structure page</Link>.</p>}
-      {!slot.tag_id && candidates.length > 0 && <p className="assignment-empty-candidates">All active volunteers are listed because this role has no tag. <Link to="/structure">Set a tag on Structure</Link></p>}
+      {guestMode ? (
+        <form className="assignment-guest-form" onSubmit={handleGuestSubmit}>
+          <label className="visually-hidden" htmlFor={`guest-${slot.id}`}>Guest name for {slot.label}</label>
+          <input
+            id={`guest-${slot.id}`}
+            type="text"
+            value={guestName}
+            placeholder="Type guest name (e.g. Ptr. Juan Dela Cruz)"
+            disabled={rowState?.saving}
+            onChange={(event) => setGuestName(event.target.value)}
+          />
+          <button className="primary-button small-action" type="submit" disabled={rowState?.saving || !guestName.trim()}>Save</button>
+          <button className="cancel-button small-action" type="button" disabled={rowState?.saving} onClick={() => {
+            setGuestMode(false)
+            setGuestName(assignment?.custom_name ?? '')
+          }}>List</button>
+        </form>
+      ) : (
+        <>
+          <label className="visually-hidden" htmlFor={`volunteer-${slot.id}`}>Assign volunteer to {slot.label}</label>
+          <select
+            id={`volunteer-${slot.id}`}
+            value={assignment?.volunteer_id ?? ''}
+            disabled={rowState?.saving}
+            onChange={(event) => {
+              const value = event.target.value
+              if (value === GUEST_OPTION_VALUE) {
+                setGuestMode(true)
+                setGuestName('')
+                return
+              }
+              onSave(value || null, null)
+            }}
+          >
+            <option value="">{!slot.tag_id ? candidates.length ? 'Choose an active volunteer (no tag filter)' : 'No active volunteers available' : candidates.length ? 'Choose a volunteer…' : `No active volunteers have the tag ${tagName}`}</option>
+            {candidates.map((volunteer) => {
+              const occupiedRoles = collisions.get(volunteer.id) ?? []
+              return <option key={volunteer.id} value={volunteer.id} disabled={!data.event.allow_overlap && occupiedRoles.length > 0 && volunteer.id !== assignment?.volunteer_id}>{overlapOptionLabel(volunteer.name, occupiedRoles)}</option>
+            })}
+            <option value={GUEST_OPTION_VALUE}>+ Type guest name…</option>
+          </select>
+        </>
+      )}
+      {!guestMode && slot.tag_id && candidates.length === 0 && <p className="assignment-empty-candidates">No active volunteers have the tag {tagName}. <Link to="/volunteers">Open Volunteers</Link></p>}
+      {!guestMode && !slot.tag_id && candidates.length === 0 && <p className="assignment-empty-candidates">This role has no tag. Set one on the <Link to="/structure">Structure page</Link>.</p>}
+      {!guestMode && !slot.tag_id && candidates.length > 0 && <p className="assignment-empty-candidates">All active volunteers are listed because this role has no tag. <Link to="/structure">Set a tag on Structure</Link></p>}
       {currentCollision.length > 0 && data.event.allow_overlap && <span className="assignment-overlap-warning" title={`Also assigned to: ${currentCollision.join('; ')}`} aria-label={`Overlap warning: ${currentCollision.join('; ')}`}>⚠ Assigned to another role</span>}
       <div className="assignment-save-state" aria-live="polite">{rowState?.saving && 'Saving…'}{!rowState?.saving && rowState?.message}{rowState?.error && <span role="alert">{rowState.error}</span>}</div>
-    {assignment && <button className="small-action remove-action" type="button" onClick={() => onSave(null)} disabled={rowState?.saving}>Unassign</button>}
+      {assignment && <button className="small-action remove-action" type="button" onClick={() => onSave(null, null)} disabled={rowState?.saving}>Unassign</button>}
       {assignment && <button className="small-action" type="button" onClick={onRemove} disabled={rowState?.saving || removingBusy}>Remove role</button>}
       {removing && <div className="assignment-role-confirm"><p>Remove “{slot.label}” from this event? Its assignment will also be removed.</p><button className="danger-button" type="button" onClick={onConfirmRemove} disabled={removingBusy}>Remove role</button><button className="cancel-button" type="button" onClick={onCancelRemove} disabled={removingBusy}>Cancel</button></div>}
-    </div> : <p className="assignment-readonly">{current?.name ?? 'Unassigned'} <span>Only a head of this part of the structure can change it.</span></p>}
+    </div> : <p className="assignment-readonly">{current?.name ?? assignment?.custom_name ?? 'Unassigned'} <span>Only a head of this part of the structure can change it.</span></p>}
   </article>
 }
 
@@ -228,6 +276,7 @@ function getOverlapSummary(assignments: ScheduleImageAssignment[], slots: EventS
   const slotById = new Map(slots.map((slot) => [slot.id, slot]))
   const rolesByVolunteer = new Map<string, string[]>()
   for (const assignment of assignments) {
+    if (!assignment.volunteer_id) continue
     const slot = slotById.get(assignment.slot_id)
     if (!slot) continue
     const roleLabels = rolesByVolunteer.get(assignment.volunteer_id) ?? []
