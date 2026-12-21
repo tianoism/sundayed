@@ -205,7 +205,8 @@ export type ScheduleImageEvent = Pick<ScheduleEvent, 'id' | 'title' | 'event_typ
 export type ScheduleImageAssignment = {
   event_id: string
   slot_id: string
-  volunteer_id: string
+  volunteer_id: string | null
+  custom_name?: string | null
   note?: string | null
 }
 
