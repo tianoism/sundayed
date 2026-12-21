@@ -762,7 +762,9 @@ export async function loadAssignmentPageData(churchId: string, eventId: string, 
   ])
   if (eventResult.error) throw new Error(eventResult.error.message)
   if (!eventResult.data) throw new Error('This event could not be found in your church schedule.')
-  return { event: eventResult.data as ScheduleEvent, slots, ...workspace }
+  const allowedNodeIds = new Set(workspace.nodes.map((node) => node.id))
+  const filteredSlots = slots.filter((slot) => !slot.node_id || allowedNodeIds.has(slot.node_id))
+  return { event: eventResult.data as ScheduleEvent, slots: filteredSlots, ...workspace }
 }
 
 export async function setSlotAssignment(churchId: string, eventId: string, slotId: string, current: EventAssignmentRow | undefined, volunteerId: string | null) {
