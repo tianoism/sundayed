@@ -810,33 +810,6 @@ export async function previewMissingEventRoles(churchId: string, eventId: string
   return missing
 }
 
-export async function addEventRole(churchId: string, eventId: string, nodeId: string) {
-  const [nodes, slots, sections] = await Promise.all([
-    loadPages<MinistryNode>((from, to) => client().from('ministry_nodes').select(structureSelect).eq('church_id', churchId).order('id').range(from, to)),
-    loadPages<EventSlot>((from, to) => client().from('event_slots').select(eventSlotSelect).eq('event_id', eventId).order('sort_order').range(from, to)),
-    loadStructureSections(churchId),
-  ])
-  const schedulableNodes = filterSchedulableNodes(nodes, sections)
-  const node = schedulableNodes.find((item) => item.id === nodeId)
-  if (!node?.tag_id) throw new Error('Choose a tagged role from a scheduling-enabled section.')
-  if (slots.some((slot) => slot.node_id === nodeId)) throw new Error('This role is already included in the event.')
-  const byId = new Map(schedulableNodes.map((item) => [item.id, item]))
-  const { data, error } = await client().from('event_slots').insert({
-    church_id: churchId,
-    event_id: eventId,
-    node_id: node.id,
-    label: formatName(node.name),
-    tag_id: node.tag_id,
-    group_label: groupLabelForNode(node, byId),
-    sort_order: slots.reduce((max, slot) => Math.max(max, slot.sort_order), -1) + 1,
-  }).select(eventSlotSelect).single()
-  if (error) throw error
-  const role = data as EventSlot
-  const { error: logError } = await client().from('activity_log').insert({ church_id: churchId, action: 'add_role', entity: 'event_slot', entity_id: role.id, details: { event_id: eventId, node_id: node.id } })
-  if (logError) throw logError
-  return role
-}
-
 export async function addMissingEventRoles(churchId: string, eventId: string) {
   const missing = await previewMissingEventRoles(churchId, eventId)
   if (!missing.length) return 0
@@ -859,7 +832,11 @@ export async function addEventRole(churchId: string, eventId: string, nodeId: st
   if (slots.some((slot) => slot.node_id === nodeId)) throw new Error('This role is already included in the event.')
   const byId = new Map(schedulableNodes.map((item) => [item.id, item]))
   const { data, error } = await client().from('event_slots').insert({
-    event_id: eventId, node_id: node.id, label: formatName(node.name), tag_id: node.tag_id,
+    church_id: churchId,
+    event_id: eventId,
+    node_id: node.id,
+    label: formatName(node.name),
+    tag_id: node.tag_id,
     group_label: groupLabelForNode(node, byId),
     sort_order: slots.reduce((max, slot) => Math.max(max, slot.sort_order), -1) + 1,
   }).select(eventSlotSelect).single()
