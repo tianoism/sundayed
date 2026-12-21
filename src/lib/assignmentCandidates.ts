@@ -15,7 +15,7 @@ export function overlappingRoles(
   const slotById = new Map(slots.map((slot) => [slot.id, slot]))
   const result = new Map<string, string[]>()
   for (const assignment of assignments) {
-    if (assignment.slot_id === currentSlotId) continue
+    if (assignment.slot_id === currentSlotId || !assignment.volunteer_id) continue
     const slot = slotById.get(assignment.slot_id)
     if (!slot) continue
     const labels = result.get(assignment.volunteer_id) ?? []
