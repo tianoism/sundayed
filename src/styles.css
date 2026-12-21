@@ -1545,3 +1545,110 @@ html[data-theme="dark"] .structure-member-chip {
 html[data-theme="dark"] .structure-members-row button.structure-member-remove:hover {
   background: rgba(255, 255, 255, 0.12);
 }
+
+/* Scope tree floating info icon tooltip (Light & Dark Mode safe) */
+.scope-tree-row {
+  position: relative;
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.scope-covered-note {
+  display: block;
+  width: auto;
+  margin: 0.15rem 0 0.35rem var(--legacy-size-46-px);
+  color: var(--muted);
+  font-size: var(--legacy-size-p9375-rem);
+  line-height: 1.35;
+}
+
+.scope-info-trigger {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 24px;
+  min-width: 24px;
+  height: 24px;
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: #52525b;
+  cursor: help;
+}
+
+.scope-info-icon {
+  display: grid;
+  place-items: center;
+  width: 17px;
+  height: 17px;
+  border: 1.5px solid currentColor;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.scope-info-trigger:hover,
+.scope-info-trigger:focus-visible {
+  color: #18181b;
+  outline: none;
+}
+
+.scope-info-trigger:focus-visible .scope-info-icon {
+  outline: 2px solid #527f5b;
+  outline-offset: 2px;
+}
+
+.scope-info-tooltip {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 30;
+  width: max-content;
+  max-width: 240px;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid #d4d4d8;
+  border-radius: 6px;
+  background: #ffffff;
+  color: #18181b;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.14);
+  font-size: 0.75rem;
+  font-weight: 400;
+  line-height: 1.45;
+  text-align: left;
+  white-space: normal;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-2px);
+  transition: opacity 0.12s ease, transform 0.12s ease, visibility 0.12s ease;
+}
+
+.scope-info-trigger:hover .scope-info-tooltip,
+.scope-info-trigger:focus-visible .scope-info-tooltip {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0);
+}
+
+html[data-theme="dark"] .scope-info-trigger {
+  color: #c8c8d0;
+}
+
+html[data-theme="dark"] .scope-info-trigger:hover,
+html[data-theme="dark"] .scope-info-trigger:focus-visible {
+  color: #f4f4f5;
+}
+
+html[data-theme="dark"] .scope-info-tooltip {
+  background: #222226;
+  border-color: #3f3f46;
+  color: #f4f4f5;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
+}
