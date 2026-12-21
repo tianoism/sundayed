@@ -523,7 +523,7 @@ function TreeChecklist({
     setSelected(next)
   }
 
-  function renderNode(node: MinistryNode, depth: number): React.ReactNode {
+ function renderNode(node: MinistryNode, depth: number): React.ReactNode {
     const descendants = children.get(node.id) ?? []
     const isExpanded = expanded.has(node.id)
     const covering = coveringScope(node)
@@ -533,6 +533,10 @@ function TreeChecklist({
         ? nodes.filter((item) => item.parent_id === node.id && item.tag_id !== null).length
         : 0
     const level = node.parent_id === null ? 'Ministry' : 'Branch'
+    const directRolesNote =
+      directRoles > 0
+        ? `${directRoles} ${directRoles === 1 ? 'role is' : 'roles are'} directly under this ministry; only a head of the whole ministry can assign them.`
+        : ''
 
     return (
       <div className="scope-tree-item" key={node.id}>
@@ -572,15 +576,21 @@ function TreeChecklist({
             <span className="scope-node-name">{node.name}</span>
             <small className={`scope-level scope-${level.toLowerCase()}`}>{level}</small>
           </label>
+          {directRoles > 0 && (
+            <button
+              className="scope-info-trigger"
+              type="button"
+              aria-label={directRolesNote}
+            >
+              <span className="scope-info-icon" aria-hidden="true">i</span>
+              <span className="scope-info-tooltip" role="tooltip">
+                {directRolesNote}
+              </span>
+            </button>
+          )}
         </div>
         {covering && (
           <div className="scope-covered-note">Covered by {covering.name}</div>
-        )}
-        {directRoles > 0 && (
-          <div className="scope-direct-roles">
-            {directRoles} {directRoles === 1 ? 'role is' : 'roles are'} directly under this ministry;
-            only a head of the whole ministry can assign them
-          </div>
         )}
         {isExpanded && descendants.length > 0 && (
           <div className="scope-tree-children">
@@ -590,7 +600,7 @@ function TreeChecklist({
       </div>
     )
   }
-
+  
   return (
     <div className="ministry-checklist" role="group" aria-label="Choose ministries or branches">
       <div className="scope-selected-count" aria-live="polite">
