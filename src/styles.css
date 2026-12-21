@@ -1603,3 +1603,236 @@ html[data-theme="dark"] .ministry-checklist .scope-info-tooltip {
   color: #f4f4f5;
   box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
 }
+
+.ministry-checklist {
+  overflow: visible;
+  max-height: none;
+}
+
+.ministry-checklist .scope-tree-row {
+  position: relative;
+  display: flex;
+  flex-wrap: nowrap !important;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 2.5rem;
+  padding: 0.25rem 0.5rem;
+  border-bottom: 1px solid var(--line, #e7ebe5);
+}
+
+.ministry-checklist .scope-tree-row .scope-expand {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 24px !important;
+  width: 24px !important;
+  min-width: 24px !important;
+  height: 24px !important;
+  min-height: 24px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 4px;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: var(--muted, #58665d);
+}
+
+.ministry-checklist .scope-tree-row .scope-expand:disabled {
+  background: transparent !important;
+  box-shadow: none !important;
+  opacity: 0 !important;
+  pointer-events: none;
+}
+
+.ministry-checklist .scope-tree-row .scope-checklist-node {
+  display: flex;
+  flex: 1 1 auto !important;
+  min-width: 0;
+  min-height: 2.25rem;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.ministry-checklist .scope-tree-row .scope-node-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ministry-checklist .scope-tree-row .scope-level {
+  margin-left: auto;
+  flex: 0 0 auto;
+}
+
+.ministry-checklist .scope-tree-row .scope-info-trigger {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 24px !important;
+  width: 24px !important;
+  min-width: 24px !important;
+  height: 24px !important;
+  min-height: 24px !important;
+  margin: 0;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 999px;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: #52525b;
+  cursor: help;
+}
+
+.ministry-checklist .scope-info-icon {
+  display: grid;
+  place-items: center;
+  width: 17px;
+  height: 17px;
+  border: 1.5px solid currentColor;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.ministry-checklist .scope-info-trigger:hover,
+.ministry-checklist .scope-info-trigger:focus-visible {
+  color: #18181b;
+  outline: none;
+}
+
+.ministry-checklist .scope-info-trigger:focus-visible .scope-info-icon {
+  outline: 2px solid #527f5b;
+  outline-offset: 2px;
+}
+
+.ministry-checklist .scope-info-tooltip {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 40;
+  width: max-content;
+  max-width: 240px;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid #d4d4d8;
+  border-radius: 6px;
+  background: #ffffff;
+  color: #18181b;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.14);
+  font-size: 0.75rem;
+  font-weight: 400;
+  line-height: 1.45;
+  text-align: left;
+  white-space: normal;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-2px);
+  transition: opacity 0.12s ease, transform 0.12s ease, visibility 0.12s ease;
+}
+
+.ministry-checklist .scope-info-trigger:hover .scope-info-tooltip,
+.ministry-checklist .scope-info-trigger:focus-visible .scope-info-tooltip {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0);
+}
+
+html[data-theme="dark"] .ministry-checklist .scope-tree-row .scope-expand,
+html[data-theme="dark"] .ministry-checklist .scope-tree-row .scope-info-trigger {
+  color: #c8c8d0;
+}
+
+html[data-theme="dark"] .ministry-checklist .scope-tree-row .scope-info-trigger:hover,
+html[data-theme="dark"] .ministry-checklist .scope-tree-row .scope-info-trigger:focus-visible {
+  color: #f4f4f5;
+}
+
+html[data-theme="dark"] .ministry-checklist .scope-info-tooltip {
+  background: #222226;
+  border-color: #3f3f46;
+  color: #f4f4f5;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
+}
+
+[role="tablist"][aria-label="Structure sections"] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+[role="tablist"][aria-label="Structure sections"] .primary-button,
+[role="tablist"][aria-label="Structure sections"] .secondary-button {
+  width: auto !important;
+  flex: 0 0 auto !important;
+  white-space: nowrap;
+  justify-content: center;
+}
+
+.structure-members-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  padding: 0.15rem 0.75rem 0.6rem calc(2.4rem + var(--tree-indent, 0px));
+}
+
+.structure-member-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.2rem 0.55rem;
+  border-radius: 999px;
+  font-size: 0.82rem;
+  line-height: 1.2;
+  background: #f4f4f5;
+  border: 1px solid #d4d4d8;
+  color: #18181b;
+}
+
+.structure-members-row button.structure-member-remove {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  width: 18px !important;
+  height: 18px !important;
+  min-width: 18px !important;
+  min-height: 18px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 999px;
+  background: transparent !important;
+  color: inherit;
+  cursor: pointer;
+  opacity: 0.65;
+  box-shadow: none !important;
+}
+
+.structure-members-row button.structure-member-remove:hover {
+  opacity: 1;
+  background: rgba(0, 0, 0, 0.08) !important;
+}
+
+.structure-members-row button.structure-member-remove svg {
+  width: 12px;
+  height: 12px;
+}
+
+html[data-theme="dark"] .structure-member-chip {
+  background: #222226;
+  border-color: #3f3f46;
+  color: #f4f4f5;
+}
+
+html[data-theme="dark"] .structure-members-row button.structure-member-remove:hover {
+  background: rgba(255, 255, 255, 0.12) !important;
+}
