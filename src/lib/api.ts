@@ -136,6 +136,13 @@ export function userFromSession(session: Session | null): User | null {
 const structureSelect = 'id, church_id, parent_id, name, tag_id, sort_order, section_id, level_label'
 const tagSelect = 'id, church_id, name'
 
+function filterSchedulableNodes<T extends { section_id?: string | null }>(nodes: T[], sections: StructureSection[]): T[] {
+  const schedulingSectionIds = new Set(
+    sections.filter((section) => section.use_for_scheduling).map((section) => section.id)
+  )
+  return nodes.filter((node) => Boolean(node.section_id) && schedulingSectionIds.has(node.section_id!))
+}
+
 export async function loadStructure(churchId: string): Promise<StructureData> {
   const [tagResult, nodeResult] = await Promise.all([
     client().from('tags').select(tagSelect).eq('church_id', churchId).order('name'),
@@ -727,15 +734,24 @@ export async function loadScheduleRange(churchId: string, fromDate: string, toDa
 }
 
 export async function loadSlotAssignmentWorkspace(churchId: string, eventId: string, membershipId: string | null): Promise<SlotAssignmentWorkspace> {
-  const [assignments, volunteers, volunteerTags, ministries, nodes, tags] = await Promise.all([
+  const [assignments, volunteers, volunteerTags, ministries, nodes, tags, sections] = await Promise.all([
     loadPages<EventAssignmentRow>((from, to) => client().from('assignments').select('id, event_id, slot_id, volunteer_id').eq('event_id', eventId).order('slot_id').order('volunteer_id').range(from, to)),
     loadPages<Volunteer>((from, to) => client().from('people').select('id, church_id, name, contact, notes, active').eq('church_id', churchId).order('name').order('id').range(from, to)),
     loadPages<VolunteerTag>((from, to) => client().from('volunteer_tags').select('volunteer_id, tag_id, church_id').eq('church_id', churchId).order('volunteer_id').order('tag_id').range(from, to)),
     membershipId ? loadPages<MembershipMinistry>((from, to) => client().from('membership_ministries').select('membership_id, node_id, church_id').eq('church_id', churchId).eq('membership_id', membershipId).order('node_id').range(from, to)) : Promise.resolve([]),
     loadPages<MinistryNode>((from, to) => client().from('ministry_nodes').select(structureSelect).eq('church_id', churchId).order('id').range(from, to)),
     loadPages<ChurchTag>((from, to) => client().from('tags').select(tagSelect).eq('church_id', churchId).order('id').range(from, to)),
+    loadStructureSections(churchId),
   ])
-  return { assignments, volunteers, volunteerTags, ministryNodeIds: ministries.map((item) => item.node_id), nodes, tags }
+  const schedulableNodes = filterSchedulableNodes(nodes, sections)
+  return {
+    assignments,
+    volunteers,
+    volunteerTags,
+    ministryNodeIds: ministries.map((item) => item.node_id),
+    nodes: schedulableNodes,
+    tags,
+  }
 }
 
 export async function loadAssignmentPageData(churchId: string, eventId: string, membershipId: string | null) {
@@ -772,13 +788,15 @@ export async function setSlotAssignment(churchId: string, eventId: string, slotI
 }
 
 export async function previewMissingEventRoles(churchId: string, eventId: string) {
-  const [nodes, slots] = await Promise.all([
+  const [nodes, slots, sections] = await Promise.all([
     loadPages<MinistryNode>((from, to) => client().from('ministry_nodes').select(structureSelect).eq('church_id', churchId).range(from, to)),
     loadPages<EventSlot>((from, to) => client().from('event_slots').select(eventSlotSelect).eq('event_id', eventId).range(from, to)),
+    loadStructureSections(churchId),
   ])
+  const schedulableNodes = filterSchedulableNodes(nodes, sections)
   const existing = new Set(slots.map((slot) => slot.node_id).filter(Boolean))
-  const byId = new Map(nodes.map((node) => [node.id, node]))
-  const missing = nodes.filter((node) => node.tag_id && !existing.has(node.id)).sort((a, b) => a.sort_order - b.sort_order || a.name.localeCompare(b.name)).map((node) => ({
+  const byId = new Map(schedulableNodes.map((node) => [node.id, node]))
+  const missing = schedulableNodes.filter((node) => node.tag_id && !existing.has(node.id)).sort((a, b) => a.sort_order - b.sort_order || a.name.localeCompare(b.name)).map((node) => ({
     event_id: eventId, node_id: node.id, label: node.name, tag_id: node.tag_id, sort_order: node.sort_order,
     group_label: groupLabelForNode(node, byId),
   }))
@@ -796,14 +814,16 @@ export async function addMissingEventRoles(churchId: string, eventId: string) {
 }
 
 export async function addEventRole(churchId: string, eventId: string, nodeId: string) {
-  const [nodes, slots] = await Promise.all([
+  const [nodes, slots, sections] = await Promise.all([
     loadPages<MinistryNode>((from, to) => client().from('ministry_nodes').select(structureSelect).eq('church_id', churchId).order('id').range(from, to)),
     loadPages<EventSlot>((from, to) => client().from('event_slots').select(eventSlotSelect).eq('event_id', eventId).order('sort_order').range(from, to)),
+    loadStructureSections(churchId),
   ])
-  const node = nodes.find((item) => item.id === nodeId)
-  if (!node?.tag_id) throw new Error('Choose a tagged role from the structure.')
+  const schedulableNodes = filterSchedulableNodes(nodes, sections)
+  const node = schedulableNodes.find((item) => item.id === nodeId)
+  if (!node?.tag_id) throw new Error('Choose a tagged role from a scheduling-enabled section.')
   if (slots.some((slot) => slot.node_id === nodeId)) throw new Error('This role is already included in the event.')
-  const byId = new Map(nodes.map((item) => [item.id, item]))
+  const byId = new Map(schedulableNodes.map((item) => [item.id, item]))
   const { data, error } = await client().from('event_slots').insert({
     event_id: eventId, node_id: node.id, label: formatName(node.name), tag_id: node.tag_id,
     group_label: groupLabelForNode(node, byId),
@@ -913,6 +933,7 @@ export async function deleteScheduleSeries(churchId: string, event: ScheduleEven
 }
 
 export async function loadScheduleImageData(churchId: string, monthStart: string, monthEnd: string): Promise<ScheduleImageData> {
+  const [sections] = await Promise.all([loadStructureSections(churchId)])
   const events: ScheduleImageEvent[] = []
   for (let offset = 0; ; offset += 1000) {
     const { data, error } = await client().from('events')
@@ -960,16 +981,24 @@ export async function loadScheduleImageData(churchId: string, monthStart: string
     volunteers.push(...((data ?? []) as VolunteerName[]))
   }
 
-  const ministryNodes: ScheduleImageData['ministryNodes'] = []
+  const allNodes: (ScheduleImageData['ministryNodes'][number] & { section_id?: string | null })[] = []
   for (let offset = 0; ; offset += 1000) {
     const { data, error } = await client().from('ministry_nodes')
-      .select('id, parent_id, name, tag_id, sort_order').eq('church_id', churchId)
+      .select('id, parent_id, name, tag_id, sort_order, section_id').eq('church_id', churchId)
       .order('sort_order').order('name').order('id').range(offset, offset + 999)
     if (error) throw error
-    const page = (data ?? []) as ScheduleImageData['ministryNodes']
-    ministryNodes.push(...page)
+    const page = (data ?? []) as (ScheduleImageData['ministryNodes'][number] & { section_id?: string | null })[]
+    allNodes.push(...page)
     if (page.length < 1000) break
   }
+
+  const ministryNodes = filterSchedulableNodes(allNodes, sections).map(({ id, parent_id, name, tag_id, sort_order }) => ({
+    id,
+    parent_id,
+    name,
+    tag_id,
+    sort_order,
+  }))
 
   return { events, slots, assignments, volunteers, ministryNodes }
 }
