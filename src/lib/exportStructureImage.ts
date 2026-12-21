@@ -73,19 +73,20 @@ type LayoutNode = {
   y: number
 }
 
-const NODE_WIDTH = 188
-const LEAF_WIDTH = 178
+const NODE_WIDTH = 204
+const LEAF_WIDTH = 192
 const H_GAP = 28
 const V_GAP = 44
 const LEAF_V_GAP = 10
 const LEAF_INDENT = 18
 const PADDING = 44
 const SCALE = 2
-const CARD_PAD_Y = 10
-const TITLE_HEIGHT = 18
+const CARD_PAD_Y = 12
+const PRIMARY_NAME_HEIGHT = 19
+const TITLE_HEIGHT = 16
 const BADGE_HEIGHT = 16
 const MEMBER_LINE_HEIGHT = 15
-const ROW_GAP = 6
+const ROW_GAP = 5
 
 function isDarkMode(): boolean {
   const root = document.documentElement
@@ -97,11 +98,13 @@ function bySort(first: MinistryNode, second: MinistryNode) {
 }
 
 function slugify(value: string) {
-  return value
-    .toLowerCase()
-    .trim()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '') || 'structure'
+  return (
+    value
+      .toLowerCase()
+      .trim()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '') || 'structure'
+  )
 }
 
 function formatMemberLines(
@@ -121,13 +124,19 @@ function computeNodeHeight(
   fields: StructureImageFields
 ): number {
   const blocks: number[] = []
-  if (fields.showNodeName) blocks.push(TITLE_HEIGHT)
-  if (fields.showLevelLabel) blocks.push(BADGE_HEIGHT)
-  if (memberLines.length > 0) {
-    blocks.push(memberLines.length * MEMBER_LINE_HEIGHT + 6)
+  const hasMembers = memberLines.length > 0
+
+  if (hasMembers) {
+    // Primary name(s) first and larger
+    blocks.push(PRIMARY_NAME_HEIGHT + Math.max(memberLines.length - 1, 0) * MEMBER_LINE_HEIGHT)
+    if (fields.showNodeName) blocks.push(TITLE_HEIGHT)
+    if (fields.showLevelLabel) blocks.push(BADGE_HEIGHT)
+  } else {
+    if (fields.showNodeName) blocks.push(PRIMARY_NAME_HEIGHT)
+    if (fields.showLevelLabel) blocks.push(BADGE_HEIGHT)
   }
 
-  if (blocks.length === 0) return 38
+  if (blocks.length === 0) return 40
 
   const contentHeight =
     blocks.reduce((sum, h) => sum + h, 0) +
@@ -143,17 +152,23 @@ function buildTree(
 ): LayoutNode {
   const childrenByParent = new Map<string | null, MinistryNode[]>()
   for (const node of nodes) {
-    const key = node.parent_id && nodes.some((item) => item.id === node.parent_id) ? node.parent_id : null
+    const key =
+      node.parent_id && nodes.some((item) => item.id === node.parent_id)
+        ? node.parent_id
+        : null
     const list = childrenByParent.get(key) ?? []
     list.push(node)
     childrenByParent.set(key, list)
   }
   for (const list of childrenByParent.values()) list.sort(bySort)
 
-  function toLayout(node: MinistryNode): LayoutNode {
+  function toLayout(node: MinistryNode, depth: number): LayoutNode {
     const rawChildren = childrenByParent.get(node.id) ?? []
-    const children = rawChildren.map(toLayout)
-    const allChildrenAreLeaves = children.length > 0 && children.every((child) => child.children.length === 0)
+    const children = rawChildren.map((child) => toLayout(child, depth + 1))
+    const allChildrenAreLeaves =
+      children.length > 0 && children.every((child) => child.children.length === 0)
+    // Keep top-level direct reports horizontal (side-by-side); only stack deeper leaves
+    const stackChildrenVertically = depth >= 1 && allChildrenAreLeaves
     const badge = node.level_label?.trim() || structureLevel(node)
     const isLeaf = children.length === 0
     const memberLines = formatMemberLines(membersByNodeId.get(node.id), fields)
@@ -165,7 +180,7 @@ function buildTree(
       title: node.name,
       badge,
       memberLines,
-      stackChildrenVertically: allChildrenAreLeaves,
+      stackChildrenVertically,
       children,
       width,
       height,
@@ -182,7 +197,7 @@ function buildTree(
     memberLines: [],
     isVirtualRoot: true,
     stackChildrenVertically: false,
-    children: (childrenByParent.get(null) ?? []).map(toLayout),
+    children: (childrenByParent.get(null) ?? []).map((child) => toLayout(child, 0)),
     width: 0,
     height: 0,
     subtreeWidth: 0,
@@ -198,7 +213,10 @@ function measure(node: LayoutNode): number {
   }
 
   if (node.stackChildrenVertically) {
-    const maxChildWidth = node.children.reduce((max, child) => Math.max(max, measure(child)), 0)
+    const maxChildWidth = node.children.reduce(
+      (max, child) => Math.max(max, measure(child)),
+      0
+    )
     node.subtreeWidth = Math.max(node.width, LEAF_INDENT + maxChildWidth)
     return node.subtreeWidth
   }
@@ -284,7 +302,9 @@ function drawConnectors(ctx: CanvasRenderingContext2D, node: LayoutNode, palette
     if (node.children.length > 1) {
       const topRailY = node.y - 20
       const firstX = node.children[0].x + node.children[0].width / 2
-      const lastX = node.children[node.children.length - 1].x + node.children[node.children.length - 1].width / 2
+      const lastX =
+        node.children[node.children.length - 1].x +
+        node.children[node.children.length - 1].width / 2
       ctx.beginPath()
       ctx.moveTo(firstX, topRailY)
       ctx.lineTo(lastX, topRailY)
@@ -335,7 +355,9 @@ function drawConnectors(ctx: CanvasRenderingContext2D, node: LayoutNode, palette
 
   if (node.children.length > 1) {
     const firstX = node.children[0].x + node.children[0].width / 2
-    const lastX = node.children[node.children.length - 1].x + node.children[node.children.length - 1].width / 2
+    const lastX =
+      node.children[node.children.length - 1].x +
+      node.children[node.children.length - 1].width / 2
     ctx.beginPath()
     ctx.moveTo(firstX, midY)
     ctx.lineTo(lastX, midY)
@@ -373,18 +395,58 @@ function drawNodes(
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
 
-    if (fields.showNodeName) {
+    const hasMembers = node.memberLines.length > 0
+
+    if (hasMembers) {
+      // Line 1 (Primary): Assigned person's NAME largest and bold
       ctx.fillStyle = palette.text
-      ctx.font = '600 12.5px "DM Sans", system-ui, sans-serif'
+      node.memberLines.forEach((line, index) => {
+        if (index === 0) {
+          ctx.font = '700 14px "DM Sans", system-ui, sans-serif'
+          ctx.fillText(
+            truncateText(ctx, line, node.width - 20),
+            centerX,
+            cursorY + PRIMARY_NAME_HEIGHT / 2
+          )
+          cursorY += PRIMARY_NAME_HEIGHT
+        } else {
+          ctx.font = '600 12px "DM Sans", system-ui, sans-serif'
+          ctx.fillText(
+            truncateText(ctx, line, node.width - 20),
+            centerX,
+            cursorY + MEMBER_LINE_HEIGHT / 2
+          )
+          cursorY += MEMBER_LINE_HEIGHT
+        }
+      })
+      drewAbove = true
+
+      // Line 2 (Secondary): Position / item name muted below the person's name
+      if (fields.showNodeName) {
+        cursorY += ROW_GAP
+        ctx.fillStyle = palette.muted
+        ctx.font = '500 11.5px "DM Sans", system-ui, sans-serif'
+        ctx.fillText(
+          truncateText(ctx, node.title, node.width - 20),
+          centerX,
+          cursorY + TITLE_HEIGHT / 2
+        )
+        cursorY += TITLE_HEIGHT
+      }
+    } else if (fields.showNodeName) {
+      // Fallback when no people are assigned or Assigned people is OFF
+      ctx.fillStyle = palette.text
+      ctx.font = '600 13.5px "DM Sans", system-ui, sans-serif'
       ctx.fillText(
-        truncateText(ctx, node.title, node.width - 18),
+        truncateText(ctx, node.title, node.width - 20),
         centerX,
-        cursorY + TITLE_HEIGHT / 2
+        cursorY + PRIMARY_NAME_HEIGHT / 2
       )
-      cursorY += TITLE_HEIGHT
+      cursorY += PRIMARY_NAME_HEIGHT
       drewAbove = true
     }
 
+    // Line 3 (Tertiary): Level label pill
     if (fields.showLevelLabel) {
       if (drewAbove) cursorY += ROW_GAP
       ctx.font = '500 9.5px "DM Sans", system-ui, sans-serif'
@@ -397,34 +459,6 @@ function drawNodes(
       ctx.fill()
       ctx.fillStyle = palette.pillText
       ctx.fillText(badgeText, centerX, cursorY + BADGE_HEIGHT / 2 + 0.5)
-      cursorY += BADGE_HEIGHT
-      drewAbove = true
-    }
-
-    if (node.memberLines.length > 0) {
-      if (drewAbove) {
-        cursorY += ROW_GAP
-        ctx.strokeStyle = palette.divider
-        ctx.lineWidth = 1
-        ctx.beginPath()
-        ctx.moveTo(node.x + 12, cursorY)
-        ctx.lineTo(node.x + node.width - 12, cursorY)
-        ctx.stroke()
-        cursorY += 5
-      } else {
-        cursorY += 3
-      }
-
-      ctx.fillStyle = palette.muted
-      ctx.font = '500 11px "DM Sans", system-ui, sans-serif'
-      for (const line of node.memberLines) {
-        ctx.fillText(
-          truncateText(ctx, line, node.width - 20),
-          centerX,
-          cursorY + MEMBER_LINE_HEIGHT / 2
-        )
-        cursorY += MEMBER_LINE_HEIGHT
-      }
     }
   }
 
