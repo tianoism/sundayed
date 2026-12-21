@@ -51,7 +51,10 @@ export default function ScheduleImagePage() {
     const bySlot = new Map<string, string[]>()
     for (const assignment of data?.assignments ?? []) {
       const list = bySlot.get(assignment.slot_id) ?? []
-      list.push(names.get(assignment.volunteer_id) ?? 'Assigned')
+      const label = assignment.volunteer_id
+        ? (names.get(assignment.volunteer_id) ?? 'Assigned')
+        : (assignment.custom_name?.trim() || 'Guest')
+      list.push(label)
       bySlot.set(assignment.slot_id, list)
     }
     return bySlot
@@ -436,4 +439,3 @@ function shiftMonth(year: number, month: number, delta: number) {
   if (nextMonth > 12) { nextMonth = 1; nextYear += 1 }
   return { year: nextYear, month: nextMonth }
 }
-
