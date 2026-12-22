@@ -987,7 +987,7 @@ export async function loadScheduleImageData(churchId: string, monthStart: string
       if (page.length < 1000) break
     }
     for (let offset = 0; ; offset += 1000) {
-      const { data, error } = await client().from('assignments').select('event_id, slot_id, volunteer_id')
+      const { data, error } = await client().from('assignments').select('event_id, slot_id, volunteer_id, custom_name')
         .in('event_id', idBatch).order('event_id').order('slot_id').order('volunteer_id')
         .range(offset, offset + 999)
       if (error) throw error
@@ -997,7 +997,7 @@ export async function loadScheduleImageData(churchId: string, monthStart: string
     }
   }
 
-  const volunteerIds = [...new Set(assignments.map((assignment) => assignment.volunteer_id))]
+  const volunteerIds = [...new Set(assignments.map((assignment) => assignment.volunteer_id).filter((id): id is string => Boolean(id)))]
   const volunteers: VolunteerName[] = []
   for (let start = 0; start < volunteerIds.length; start += 200) {
     const { data, error } = await client().from('people').select('id, name')
@@ -1072,8 +1072,7 @@ export async function loadBackupData(churchId: string): Promise<BackupData> {
     loadPages<MinistryNode>((from, to) => client().from('ministry_nodes').select(structureSelect).eq('church_id', churchId).order('sort_order').order('id').range(from, to)),
     loadPages<ScheduleEvent>((from, to) => client().from('events').select(eventSelect).eq('church_id', churchId).order('event_date').order('start_time').order('id').range(from, to)),
     loadPages<EventSlot>((from, to) => client().from('event_slots').select(eventSlotSelect).order('event_id').order('sort_order').order('id').range(from, to)),
-    loadPages<ScheduleImageAssignment>((from, to) => client().from('assignments').select('event_id, slot_id, volunteer_id').order('event_id').order('slot_id').order('volunteer_id').range(from, to)),
-    loadPages<Pick<TeamMember, 'id' | 'email' | 'role'>>((from, to) => client().from('memberships').select('id, email, role').eq('church_id', churchId).order('email').order('id').range(from, to)),
+    loadPages<ScheduleImageAssignment>((from, to) => client().from('assignments').select('event_id, slot_id, volunteer_id, custom_name').order('event_id').order('slot_id').order('volunteer_id').range(from, to)),    loadPages<Pick<TeamMember, 'id' | 'email' | 'role'>>((from, to) => client().from('memberships').select('id, email, role').eq('church_id', churchId).order('email').order('id').range(from, to)),
     loadPages<MembershipMinistry>((from, to) => client().from('membership_ministries').select('membership_id, node_id, church_id').eq('church_id', churchId).order('membership_id').order('node_id').range(from, to)),
   ])
 
