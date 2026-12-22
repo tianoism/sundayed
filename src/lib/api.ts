@@ -803,28 +803,6 @@ export async function loadAssignmentPageData(churchId: string, eventId: string, 
   return { event: eventResult.data as ScheduleEvent, slots: filteredSlots, ...workspace }
 }
 
-export async function setSlotAssignment(churchId: string, eventId: string, slotId: string, current: EventAssignmentRow | undefined, volunteerId: string | null) {
-  const saved = await persistAssignment({
-    update: async (id, values) => {
-      const { data, error } = await client().from('assignments').update(values).eq('id', id).select('id, event_id, slot_id, volunteer_id').single()
-      if (error) throw error
-      return data as EventAssignmentRow
-    },
-    insert: async (values) => {
-      const { data, error } = await client().from('assignments').insert(values).select('id, event_id, slot_id, volunteer_id').single()
-      if (error) throw error
-      return data as EventAssignmentRow
-    },
-    remove: async (id) => {
-      const { error } = await client().from('assignments').delete().eq('id', id)
-      if (error) throw error
-    },
-  }, { church_id: churchId, event_id: eventId, slot_id: slotId }, current, volunteerId)
-  const { error: logError } = await client().from('activity_log').insert({ church_id: churchId, action: volunteerId ? 'assign' : 'unassign', entity: 'assignment', entity_id: slotId, details: { event_id: eventId, volunteer_id: volunteerId } })
-  if (logError) throw logError
-  return saved
-}
-
 export async function previewMissingEventRoles(churchId: string, eventId: string) {
   const [nodes, slots, sections] = await Promise.all([
     loadPages<MinistryNode>((from, to) => client().from('ministry_nodes').select(structureSelect).eq('church_id', churchId).range(from, to)),
