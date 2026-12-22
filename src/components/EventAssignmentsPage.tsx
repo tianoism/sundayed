@@ -193,7 +193,7 @@ function AssignmentRole({ slot, data, editable, rowState, onSave, onRemove, remo
             id={`guest-${slot.id}`}
             type="text"
             value={guestName}
-            placeholder="Type guest name (e.g. Ptr. Juan Dela Cruz)"
+            placeholder="Guest name (e.g. Juan Dela Cruz)"
             disabled={rowState?.saving}
             onChange={(event) => setGuestName(event.target.value)}
           />
