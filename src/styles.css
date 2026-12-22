@@ -1861,3 +1861,25 @@ html[data-theme="dark"] .structure-members-row button.structure-member-remove:ho
   line-height: 1.25 !important;
   text-align: left !important;
 }
+
+.guest-input-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  max-width: 420px;
+}
+
+.guest-input-row input {
+  flex: 1;
+  min-width: 220px;
+  padding: 6px 10px;
+  border: 1px solid var(--border, #d1d5db);
+  border-radius: 6px;
+  font-size: 0.9rem;
+}
+
+.guest-input-row button {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
