@@ -168,7 +168,8 @@ function makeBackupFiles(data: BackupData): BackupFile[] {
           const event = eventById.get(assignment.event_id)
           const slot = slotById.get(assignment.slot_id)
           if (!event || !slot) return []
-          return [[event.event_date, event.start_time?.slice(0, 5) ?? '', event.title, slot.group_label ?? '', slot.label, volunteerName.get(assignment.volunteer_id) ?? '']]
+         const assigneeName = assignment.custom_name ?? (assignment.volunteer_id ? volunteerName.get(assignment.volunteer_id) ?? '' : '')
+          return [[event.event_date, event.start_time?.slice(0, 5) ?? '', event.title, slot.group_label ?? '', slot.label, assigneeName]]
         }),
       ],
     },
