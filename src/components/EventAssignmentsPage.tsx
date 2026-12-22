@@ -187,7 +187,11 @@ function AssignmentRole({ slot, data, editable, rowState, onSave, onRemove, remo
     <div className="assignment-role-info"><strong>{slot.label}</strong>{slot.tag_id ? <span>{tagName}</span> : <span className="assignment-no-tag"><Link to="/structure">This role has no tag. Set one on the Structure page.</Link></span>}</div>
     {editable ? <div className="assignment-role-control">
       {guestMode ? (
-        <form className="assignment-guest-form" onSubmit={handleGuestSubmit}>
+       <form
+          className="assignment-guest-form"
+          onSubmit={handleGuestSubmit}
+          style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: '8px', flexWrap: 'nowrap', width: '100%', maxWidth: '460px' }}
+        >
           <label className="visually-hidden" htmlFor={`guest-${slot.id}`}>Guest name for {slot.label}</label>
           <input
             id={`guest-${slot.id}`}
@@ -196,12 +200,28 @@ function AssignmentRole({ slot, data, editable, rowState, onSave, onRemove, remo
             placeholder="Guest name (e.g. Juan Dela Cruz)"
             disabled={rowState?.saving}
             onChange={(event) => setGuestName(event.target.value)}
+            style={{ flex: '1 1 auto', minWidth: '200px' }}
           />
-          <button className="primary-button small-action" type="submit" disabled={rowState?.saving || !guestName.trim()}>Save</button>
-          <button className="cancel-button small-action" type="button" disabled={rowState?.saving} onClick={() => {
-            setGuestMode(false)
-            setGuestName(assignment?.custom_name ?? '')
-          }}>List</button>
+          <button
+            className="primary-button small-action"
+            type="submit"
+            disabled={rowState?.saving || !guestName.trim()}
+            style={{ flex: '0 0 auto', whiteSpace: 'nowrap', width: 'auto' }}
+          >
+            Save
+          </button>
+          <button
+            className="cancel-button small-action"
+            type="button"
+            disabled={rowState?.saving}
+            style={{ flex: '0 0 auto', whiteSpace: 'nowrap', width: 'auto' }}
+            onClick={() => {
+              setGuestMode(false)
+              setGuestName(assignment?.custom_name ?? '')
+            }}
+          >
+            List
+          </button>
         </form>
       ) : (
         <>
