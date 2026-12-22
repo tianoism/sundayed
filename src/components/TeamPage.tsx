@@ -8,7 +8,7 @@ import {
   saveMemberMinistries,
 } from '../lib/api'
 import { errorMessage, useAuth } from '../lib/AuthContext'
-import type { MinistryNode, TeamData, TeamInvite, TeamMember } from '../lib/types'
+import type { MembershipRole, MinistryNode, TeamData, TeamInvite, TeamMember } from '../lib/types'
 import { inviteUrl } from '../lib/urls'
 import { DirectionalIcon, StandardIcon } from './ui'
 
@@ -22,6 +22,7 @@ export default function TeamPage() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [email, setEmail] = useState('')
+  const [inviteRole, setInviteRole] = useState<MembershipRole>('leader')
   const [selectedInviteNodes, setSelectedInviteNodes] = useState<Set<string>>(new Set())
   const [inviteError, setInviteError] = useState('')
   const [createdInvite, setCreatedInvite] = useState<TeamInvite | null>(null)
@@ -77,7 +78,7 @@ export default function TeamPage() {
   async function handleInvite(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setInviteError('')
-    if (!selectedInviteNodes.size) {
+    if (inviteRole === 'leader' && !selectedInviteNodes.size) {
       setInviteError('Select at least one ministry or branch for this head.')
       return
     }
@@ -88,9 +89,11 @@ export default function TeamPage() {
       return
     }
     const succeeded = await withAction(async () => {
-      const invite = await createTeamInvite(church.id, normalizedEmail, [...selectedInviteNodes])
+      const scopedNodes = inviteRole === 'admin' ? [] : [...selectedInviteNodes]
+      const invite = await createTeamInvite(church.id, normalizedEmail, scopedNodes, inviteRole)
       setCreatedInvite(invite)
       setEmail('')
+      setInviteRole('leader')
       setSelectedInviteNodes(new Set())
     })
     if (!succeeded) return
@@ -225,7 +228,7 @@ export default function TeamPage() {
                         )}
                       </>
                     ) : (
-                      <span className="member-scope-empty" aria-hidden="true" />
+                      <span className="member-scope-empty">Full church access</span>
                     )}
                   </div>
                   <div className="member-actions">
@@ -302,8 +305,8 @@ export default function TeamPage() {
                   {confirmRemoveId === member.id && isAdmin && !isSelf && (
                     <div className="member-confirm">
                       <p>
-                        Remove <strong>{member.email}</strong> from this church? Their ministry
-                        assignments will also be removed.
+                        Remove <strong>{member.email}</strong> from this church?
+                        {member.role === 'leader' ? ' Their ministry assignments will also be removed.' : ''}
                       </p>
                       <button
                         className="danger-button"
@@ -336,11 +339,11 @@ export default function TeamPage() {
             <div className="team-card-heading">
               <div>
                 <p className="eyebrow">GROW YOUR TEAM</p>
-                <h2>Invite a head</h2>
+                <h2>{inviteRole === 'admin' ? 'Invite a co-admin' : 'Invite a head'}</h2>
               </div>
-              <span className="leader-role-fixed">HEAD</span>
+              <span className="leader-role-fixed">{inviteRole === 'admin' ? 'ADMIN' : 'HEAD'}</span>
             </div>
-            {data.nodes.length === 0 && (
+            {inviteRole === 'leader' && data.nodes.length === 0 && (
               <p className="no-structure-note">
                 Create ministries and branches before inviting a head.{' '}
                 <Link to="/structure">
@@ -349,29 +352,50 @@ export default function TeamPage() {
               </p>
             )}
             <form className="team-invite-form" onSubmit={handleInvite}>
-              <fieldset disabled={busy || data.nodes.length === 0}>
+              <fieldset disabled={busy || (inviteRole === 'leader' && data.nodes.length === 0)}>
+                <label htmlFor="invite-role">Role</label>
+                <select
+                  id="invite-role"
+                  value={inviteRole}
+                  onChange={(event) => {
+                    const nextRole = event.target.value as MembershipRole
+                    setInviteRole(nextRole)
+                    setInviteError('')
+                  }}
+                >
+                  <option value="leader">Head (scoped to selected ministries)</option>
+                  <option value="admin">Admin (full church access)</option>
+                </select>
                 <label htmlFor="invite-email">Email address</label>
                 <input
                   id="invite-email"
                   type="email"
                   autoComplete="off"
-                  placeholder="head@example.com"
+                  placeholder={inviteRole === 'admin' ? 'admin@example.com' : 'head@example.com'}
                   value={email}
                   onChange={(event) => setEmail(event.target.value)}
                   required
                 />
-                <div className="checklist-heading">
-                  <span>Scope</span>
-                  <span>Select at least one</span>
-                </div>
-                <TreeChecklist
-                  nodes={data.nodes}
-                  selected={selectedInviteNodes}
-                  setSelected={setSelectedInviteNodes}
-                  disabled={busy}
-                />
-                {selectedInviteNodes.size === 0 && (
-                  <p className="scope-required-note">Select at least one ministry or branch.</p>
+                {inviteRole === 'leader' ? (
+                  <>
+                    <div className="checklist-heading">
+                      <span>Scope</span>
+                      <span>Select at least one</span>
+                    </div>
+                    <TreeChecklist
+                      nodes={data.nodes}
+                      selected={selectedInviteNodes}
+                      setSelected={setSelectedInviteNodes}
+                      disabled={busy}
+                    />
+                    {selectedInviteNodes.size === 0 && (
+                      <p className="scope-required-note">Select at least one ministry or branch.</p>
+                    )}
+                  </>
+                ) : (
+                  <p className="scope-required-note">
+                    Co-admins have the same full access and authority as you across the entire church.
+                  </p>
                 )}
                 {inviteError && (
                   <p className="message error invite-error" role="alert">
@@ -390,7 +414,8 @@ export default function TeamPage() {
             {createdInvite && (
               <div className="created-invite" role="status">
                 <p className="created-title">
-                  Invite created for <strong>{createdInvite.email}</strong>
+                  {createdInvite.role === 'admin' ? 'Admin invite' : 'Invite'} created for{' '}
+                  <strong>{createdInvite.email}</strong>
                 </p>
                 <a className="invite-url" href={inviteLink(createdInvite.token)}>
                   {inviteLink(createdInvite.token)}
@@ -523,7 +548,7 @@ function TreeChecklist({
     setSelected(next)
   }
 
- function renderNode(node: MinistryNode, depth: number): React.ReactNode {
+  function renderNode(node: MinistryNode, depth: number): React.ReactNode {
     const descendants = children.get(node.id) ?? []
     const isExpanded = expanded.has(node.id)
     const covering = coveringScope(node)
@@ -600,7 +625,7 @@ function TreeChecklist({
       </div>
     )
   }
-  
+
   return (
     <div className="ministry-checklist" role="group" aria-label="Choose ministries or branches">
       <div className="scope-selected-count" aria-live="polite">
@@ -626,10 +651,6 @@ function InviteRow({
   onCopy: () => void
   onRevoke: () => void
 }) {
-  const paths = invite.ministry_node_ids
-    .map((id) => nodeById.get(id))
-    .filter((node): node is MinistryNode => Boolean(node))
-    .map((node) => scopeLabel(node, nodeById))
   return (
     <article className="invite-row">
       <div className="invite-row-main">
@@ -638,7 +659,7 @@ function InviteRow({
           <span className="invite-status status-pending">Pending</span>
         </div>
         <div className="invite-row-ministries">
-          {paths.length ? paths.join(' · ') : 'No ministry found'}
+          {inviteMinistryNames(invite, nodeById)}
         </div>
         <time>{formatDate(invite.created_at)}</time>
       </div>
@@ -681,6 +702,7 @@ function scopeLabel(node: MinistryNode, nodeById: Map<string, MinistryNode>) {
 }
 
 function inviteMinistryNames(invite: TeamInvite, nodeById: Map<string, MinistryNode>) {
+  if (invite.role === 'admin') return 'Admin (all)'
   const names = invite.ministry_node_ids
     .map((id) => nodeById.get(id))
     .filter((node): node is MinistryNode => Boolean(node))
