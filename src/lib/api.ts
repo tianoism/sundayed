@@ -9,6 +9,7 @@ import type {
   EventSlot,
   Household,
   MembershipMinistry,
+  MembershipRole,
   MembershipWithChurch,
   MinistryNode,
   NewMinistryNode,
