@@ -2006,3 +2006,196 @@ html[data-theme="dark"] .structure-members-row button.structure-member-remove:ho
 header button {
   white-space: nowrap;
 }
+
+/* =========================================================
+   Responsive Layout Fixes: Structure, Team & Topbar
+   ========================================================= */
+
+/* Global overflow safety inside page containers */
+.structure-page,
+.structure-layout,
+.tags-panel,
+.editor-panel,
+.tree-row,
+.tree-main,
+.team-page,
+.team-card,
+.member-row,
+.team-admin-grid,
+.team-admin-grid > * {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+/* --- Structure Page: Heading & Section Tabs --- */
+.structure-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px 16px;
+}
+
+.structure-heading-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.structure-heading-actions button {
+  white-space: nowrap;
+}
+
+.volunteer-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.volunteer-filters button {
+  white-space: nowrap;
+}
+
+/* --- Structure Page: Panel Heading & Tree Rows --- */
+.panel-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.panel-heading .node-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.tree-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.tree-main {
+  flex: 1 1 220px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.tree-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.structure-level-pill,
+.count-label {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.tree-row .node-actions {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+/* --- Team Page: Member Rows & Invite Grid --- */
+.member-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 16px;
+}
+
+.member-identity {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.member-email {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  overflow-wrap: anywhere;
+}
+
+.you-label {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.member-ministries {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+
+.member-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.member-actions .small-action {
+  white-space: nowrap;
+}
+
+.team-admin-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+
+.team-invite-form input,
+.team-invite-form select {
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+/* --- Topbar buttons --- */
+header button {
+  white-space: nowrap;
+}
+
+/* --- Half-Screen Desktop / Tablet Breakpoint --- */
+@media (max-width: 1100px) {
+  .structure-layout {
+    grid-template-columns: 1fr !important;
+  }
+
+  .tags-panel,
+  .editor-panel {
+    width: 100%;
+  }
+
+  .member-row {
+    align-items: flex-start;
+  }
+
+  .member-actions {
+    width: 100%;
+    margin-left: 0;
+    justify-content: flex-start;
+  }
+
+  .tree-row .node-actions {
+    margin-left: 0;
+  }
+}
