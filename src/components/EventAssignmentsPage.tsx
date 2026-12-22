@@ -172,7 +172,8 @@ function AssignmentRole({ slot, data, editable, rowState, onSave, onRemove, remo
   const current = assignment?.volunteer_id ? data.volunteers.find((volunteer) => volunteer.id === assignment.volunteer_id) : undefined
   const tagName = data.tags.find((tag) => tag.id === slot.tag_id)?.name ?? 'unknown tag'
   const candidates = assignmentCandidates(data.volunteers, data.volunteerTags, slot.tag_id, assignment?.volunteer_id ?? null)
-  const collisions = overlappingRoles(data.assignments.filter((item): item is ScheduleImageAssignment & { volunteer_id: string } => Boolean(item.volunteer_id)), data.slots, slot.id)
+  const volunteerAssignments = data.assignments.flatMap((item) => item.volunteer_id ? [{ ...item, volunteer_id: item.volunteer_id }] : [])
+  const collisions = overlappingRoles(volunteerAssignments, data.slots, slot.id)
   const currentCollision = assignment?.volunteer_id ? collisions.get(assignment.volunteer_id) ?? [] : []
 
   function handleGuestSubmit(event: FormEvent<HTMLFormElement>) {
