@@ -417,14 +417,22 @@ export async function loadTeamData(churchId: string, isAdmin: boolean): Promise<
   }
 }
 
-export async function createTeamInvite(churchId: string, email: string, ministryNodeIds: string[]): Promise<TeamInvite> {
-  if (!ministryNodeIds.length) throw new Error('Select at least one ministry or branch for this head.')
+export async function createTeamInvite(
+  churchId: string,
+  email: string,
+  ministryNodeIds: string[],
+  role: MembershipRole = 'leader'
+): Promise<TeamInvite> {
+  if (role === 'leader' && !ministryNodeIds.length) {
+    throw new Error('Select at least one ministry or branch for this head.')
+  }
   const normalizedEmail = email.trim().toLowerCase()
+  const scopedNodeIds = role === 'admin' ? [] : ministryNodeIds
   const { data, error } = await client().from('invites').insert({
     church_id: churchId,
     email: normalizedEmail,
-    role: 'leader',
-    ministry_node_ids: ministryNodeIds,
+    role,
+    ministry_node_ids: scopedNodeIds,
   }).select('id, church_id, email, role, ministry_node_ids, token, status, created_at').single()
   if (error) throw error
   const invite = data as TeamInvite
