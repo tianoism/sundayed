@@ -1906,3 +1906,103 @@ html[data-theme="dark"] .structure-members-row button.structure-member-remove:ho
   flex: 0 0 auto;
   white-space: nowrap;
 }
+
+/* =========================================================
+   Responsive Layout Fixes: Team & Structure Pages
+   ========================================================= */
+
+/* Prevent horizontal overflow on narrow / half-screen viewports */
+.team-page,
+.team-card,
+.member-row,
+.team-admin-grid,
+.team-admin-grid > * {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+/* --- Team Page: Member Row --- */
+.member-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 16px;
+}
+
+.member-identity {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.member-email {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  overflow-wrap: anywhere;
+}
+
+.you-label {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.member-ministries {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+
+.member-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.member-actions .small-action {
+  white-space: nowrap;
+}
+
+/* --- Team Page: Invite Form + Pending Invites Grid --- */
+.team-admin-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+
+.team-invite-form input,
+.team-invite-form select {
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+/* --- Narrow Desktop / Half-Screen / Tablet Breakpoint --- */
+@media (max-width: 1100px) {
+  .member-row {
+    align-items: flex-start;
+  }
+
+  .member-actions {
+    width: 100%;
+    margin-left: 0;
+    justify-content: flex-start;
+  }
+
+  /* Structure page: stack Tags panel & Structure tree card vertically */
+  .structure-grid,
+  .structure-layout,
+  .structure-columns {
+    grid-template-columns: 1fr !important;
+  }
+}
+
+/* Prevent horizontal clipping inside header action buttons */
+.topbar-actions button,
+header button {
+  white-space: nowrap;
+}
