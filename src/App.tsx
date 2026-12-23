@@ -537,7 +537,7 @@ function AppCredits() {
   return (
     <footer className="app-credits">
       <span>Sundayed · Made by </span>
-      <a href="https://github.com/tianoism/sundayed" target="_blank" rel="noopener noreferrer">
+      <a href="https://github.com/tianoism" target="_blank" rel="noopener noreferrer">
         tianoism
       </a>
     </footer>
