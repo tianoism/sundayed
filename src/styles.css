@@ -1246,3 +1246,31 @@ html[data-theme="dark"] .structure-members-row button.structure-member-remove:ho
     padding-left: 0;
   }
 }
+
+.volunteer-tag-chip {
+  align-items: center;
+  gap: 4px;
+}
+
+.tag-chip-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font-size: 0.9em;
+  line-height: 1;
+  opacity: 0.65;
+}
+
+.tag-chip-remove:hover:not(:disabled) {
+  opacity: 1;
+}
+
+.tag-chip-remove:disabled {
+  cursor: not-allowed;
+  opacity: 0.35;
+}
