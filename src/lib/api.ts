@@ -488,6 +488,46 @@ export async function removeTeamMember(churchId: string, member: TeamMember, act
     .eq('membership_id', member.id)
   if (error) throw error
 
+export async function updateTeamMemberRole(
+  churchId: string,
+  member: TeamMember,
+  nextRole: TeamMember['role'],
+  actingUserId: string,
+  scopeNodeIds: string[] = []
+): Promise<void> {
+  if (member.user_id === actingUserId) {
+    throw new Error('You cannot change your own role.')
+  }
+  if (nextRole === 'leader' && scopeNodeIds.length === 0) {
+    throw new Error('Select at least one ministry or branch for this head.')
+  }
+
+  const { error } = await client()
+    .from('memberships')
+    .update({ role: nextRole })
+    .eq('church_id', churchId)
+    .eq('id', member.id)
+  if (error) throw error
+
+  if (nextRole === 'admin') {
+    const { error: deleteError } = await client()
+      .from('membership_ministries')
+      .delete()
+      .eq('church_id', churchId)
+      .eq('membership_id', member.id)
+    if (deleteError) throw deleteError
+  } else {
+    await saveMemberMinistries(churchId, { ...member, role: nextRole }, scopeNodeIds)
+  }
+
+  await logStructureActivity(churchId, 'role_change', 'membership', member.id, {
+    email: member.email,
+    from: member.role,
+    to: nextRole,
+    ministry_node_ids: nextRole === 'leader' ? scopeNodeIds : [],
+  })
+}
+  
   for (const assignment of (data ?? []) as MembershipMinistry[]) {
     const { error: deleteAssignmentError } = await client().from('membership_ministries').delete()
       .eq('church_id', churchId).eq('membership_id', member.id).eq('node_id', assignment.node_id)
