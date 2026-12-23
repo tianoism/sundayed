@@ -730,7 +730,7 @@ export async function importVolunteerRows(churchId: string, rows: VolunteerImpor
   return summary
 }
 
-const eventSelect = 'id, church_id, title, event_type, event_date, start_time, allow_overlap, notes, series_id'
+const eventSelect = 'id, church_id, title, event_type, event_date, start_time, allow_overlap, notes, series_id, section_id'
 const eventSlotSelect = 'id, event_id, label, group_label, sort_order, tag_id, node_id'
 
 export async function loadScheduleRange(churchId: string, fromDate: string, toDate: string): Promise<ScheduleRangeData> {
@@ -938,6 +938,7 @@ export async function createScheduleEvent(input: ScheduleEventInput): Promise<st
     p_allow_overlap: input.allow_overlap,
     p_series_id: input.series_id,
     p_notes: input.notes,
+    p_section_id: input.section_id ?? null,
   })
   if (error) throw error
   if (!data) throw new Error('The event was created, but no event ID was returned.')
@@ -952,6 +953,7 @@ export async function updateScheduleEvent(churchId: string, event: ScheduleEvent
     start_time: input.start_time,
     allow_overlap: input.allow_overlap,
     notes: input.notes,
+    section_id: input.section_id ?? null,
   }).eq('church_id', churchId).eq('id', event.id)
   if (error) throw error
   await logStructureActivity(churchId, 'edit', 'event', event.id, {
@@ -966,6 +968,8 @@ export async function updateScheduleEvent(churchId: string, event: ScheduleEvent
     allow_overlap_from: event.allow_overlap,
     allow_overlap_to: input.allow_overlap,
     notes_changed: event.notes !== input.notes,
+    section_id_from: event.section_id ?? null,
+    section_id_to: input.section_id ?? null,
   })
 }
 
