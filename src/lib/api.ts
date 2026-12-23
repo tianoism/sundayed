@@ -488,6 +488,18 @@ export async function removeTeamMember(churchId: string, member: TeamMember, act
     .eq('membership_id', member.id)
   if (error) throw error
 
+  for (const assignment of (data ?? []) as MembershipMinistry[]) {
+    const { error: deleteAssignmentError } = await client().from('membership_ministries').delete()
+      .eq('church_id', churchId).eq('membership_id', member.id).eq('node_id', assignment.node_id)
+    if (deleteAssignmentError) throw deleteAssignmentError
+    await logStructureActivity(churchId, 'unassign', 'membership', member.id, { email: member.email, node_id: assignment.node_id })
+  }
+
+  const { error: deleteMemberError } = await client().from('memberships').delete().eq('church_id', churchId).eq('id', member.id)
+  if (deleteMemberError) throw deleteMemberError
+  await logStructureActivity(churchId, 'remove', 'membership', member.id, { email: member.email, role: member.role })
+}
+
 export async function updateTeamMemberRole(
   churchId: string,
   member: TeamMember,
@@ -526,18 +538,6 @@ export async function updateTeamMemberRole(
     to: nextRole,
     ministry_node_ids: nextRole === 'leader' ? scopeNodeIds : [],
   })
-}
-  
-  for (const assignment of (data ?? []) as MembershipMinistry[]) {
-    const { error: deleteAssignmentError } = await client().from('membership_ministries').delete()
-      .eq('church_id', churchId).eq('membership_id', member.id).eq('node_id', assignment.node_id)
-    if (deleteAssignmentError) throw deleteAssignmentError
-    await logStructureActivity(churchId, 'unassign', 'membership', member.id, { email: member.email, node_id: assignment.node_id })
-  }
-
-  const { error: deleteMemberError } = await client().from('memberships').delete().eq('church_id', churchId).eq('id', member.id)
-  if (deleteMemberError) throw deleteMemberError
-  await logStructureActivity(churchId, 'remove', 'membership', member.id, { email: member.email, role: member.role })
 }
 
 async function loadAllVolunteers(churchId: string) {
@@ -1121,7 +1121,8 @@ export async function loadBackupData(churchId: string): Promise<BackupData> {
     loadPages<MinistryNode>((from, to) => client().from('ministry_nodes').select(structureSelect).eq('church_id', churchId).order('sort_order').order('id').range(from, to)),
     loadPages<ScheduleEvent>((from, to) => client().from('events').select(eventSelect).eq('church_id', churchId).order('event_date').order('start_time').order('id').range(from, to)),
     loadPages<EventSlot>((from, to) => client().from('event_slots').select(eventSlotSelect).order('event_id').order('sort_order').order('id').range(from, to)),
-    loadPages<ScheduleImageAssignment>((from, to) => client().from('assignments').select('event_id, slot_id, volunteer_id, custom_name').order('event_id').order('slot_id').order('volunteer_id').range(from, to)),    loadPages<Pick<TeamMember, 'id' | 'email' | 'role'>>((from, to) => client().from('memberships').select('id, email, role').eq('church_id', churchId).order('email').order('id').range(from, to)),
+    loadPages<ScheduleImageAssignment>((from, to) => client().from('assignments').select('event_id, slot_id, volunteer_id, custom_name').order('event_id').order('slot_id').order('volunteer_id').range(from, to)),
+    loadPages<Pick<TeamMember, 'id' | 'email' | 'role'>>((from, to) => client().from('memberships').select('id, email, role').eq('church_id', churchId).order('email').order('id').range(from, to)),
     loadPages<MembershipMinistry>((from, to) => client().from('membership_ministries').select('membership_id, node_id, church_id').eq('church_id', churchId).order('membership_id').order('node_id').range(from, to)),
   ])
 
