@@ -1192,7 +1192,7 @@ html[data-theme="dark"] .structure-members-row button.structure-member-remove:ho
 
 .team-page .member-row {
   display: grid;
-  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) 210px;
   align-items: center;
   gap: 12px 16px;
 }
