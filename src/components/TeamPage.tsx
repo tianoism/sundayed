@@ -119,18 +119,18 @@ export default function TeamPage() {
   }
 
   async function handleChangeRole(member: TeamMember, nextRole: TeamMember['role']) {
-  if (!church || !user) return false
-  const scopeIds = nextRole === 'leader' ? [...roleChangeNodes] : []
-  const succeeded = await withAction(() =>
-    updateTeamMemberRole(church.id, member, nextRole, user.id, scopeIds)
-  )
-  if (succeeded) {
-    setRoleChangeMemberId(null)
-    setRoleChangeNodes(new Set())
+    if (!church || !user) return false
+    const scopeIds = nextRole === 'leader' ? [...roleChangeNodes] : []
+    const succeeded = await withAction(() =>
+      updateTeamMemberRole(church.id, member, nextRole, user.id, scopeIds)
+    )
+    if (succeeded) {
+      setRoleChangeMemberId(null)
+      setRoleChangeNodes(new Set())
+    }
+    return succeeded
   }
-  return succeeded
-}
-  
+
   async function handleRevokeInvite(invite: TeamInvite) {
     if (!church) return
     await withAction(() => revokeTeamInvite(church.id, invite))
@@ -301,7 +301,67 @@ export default function TeamPage() {
                       <span aria-hidden="true" />
                     )}
                   </div>
-                  
+
+                  {editingMemberId === member.id && isAdmin && !isSelf && (
+                    <div className="member-edit-panel">
+                      <div>
+                        <h3>Edit scope for {member.email}</h3>
+                        <p>Select the ministries or branches this head can manage.</p>
+                      </div>
+                      <TreeChecklist
+                        nodes={data.nodes}
+                        selected={selectedMemberNodes}
+                        setSelected={setSelectedMemberNodes}
+                        disabled={busy}
+                      />
+                      {selectedMemberNodes.size === 0 && (
+                        <p className="scope-required-note">Select at least one ministry or branch.</p>
+                      )}
+                      <div className="edit-panel-actions">
+                        <button
+                          className="primary-button"
+                          type="button"
+                          onClick={() => void handleSaveMemberMinistries(member)}
+                          disabled={busy || selectedMemberNodes.size === 0}
+                        >
+                          {busy ? 'Saving…' : 'Save scope'}
+                        </button>
+                        <button
+                          className="cancel-button"
+                          type="button"
+                          onClick={() => setEditingMemberId(null)}
+                          disabled={busy}
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {confirmRemoveId === member.id && isAdmin && !isSelf && (
+                    <div className="member-confirm">
+                      <p>
+                        Remove <strong>{member.email}</strong> from the team? They will lose access to this church immediately.
+                      </p>
+                      <button
+                        className="danger-button"
+                        type="button"
+                        onClick={() => void handleRemoveMember(member)}
+                        disabled={busy}
+                      >
+                        {busy ? 'Removing…' : 'Remove member'}
+                      </button>
+                      <button
+                        className="cancel-button"
+                        type="button"
+                        onClick={() => setConfirmRemoveId(null)}
+                        disabled={busy}
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  )}
+
                   {roleChangeMemberId === member.id && isAdmin && !isSelf && (
                     member.role === 'admin' ? (
                       <div className="member-edit-panel">
