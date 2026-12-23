@@ -1176,3 +1176,73 @@ html[data-theme="dark"] .structure-members-row button.structure-member-remove:ho
   .preview-counts { gap: var(--legacy-size-4-px); }
   .preview-counts > span { padding: var(--legacy-size-5-px) var(--legacy-size-6-px); font-size: max(var(--legacy-size-p9375-rem), var(--legacy-size-0p5-rem)); }
 }
+
+/* Team page responsive override (wins over legacy .member-row grid rules) */
+.team-page .team-card,
+.team-page .member-list,
+.team-page .member-row,
+.team-page .member-identity,
+.team-page .member-main,
+.team-page .member-ministries,
+.team-page .member-actions {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.team-page .member-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px 16px;
+}
+
+.team-page .member-email {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.team-page .member-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-shrink: 1;
+}
+
+.team-page .member-actions .small-action {
+  white-space: nowrap;
+}
+
+.team-page .member-edit-panel,
+.team-page .member-confirm {
+  grid-column: 1 / -1;
+  width: 100%;
+}
+
+@media (max-width: 1100px) {
+  .team-page .member-row {
+    grid-template-columns: minmax(0, 1fr);
+    align-items: flex-start;
+  }
+
+  .team-page .member-ministries,
+  .team-page .member-actions {
+    grid-column: 1;
+    grid-row: auto;
+    justify-content: flex-start;
+    padding-left: calc(var(--legacy-size-36-px) + var(--legacy-size-11-px));
+    width: 100%;
+  }
+}
+
+@media (max-width: 450px) {
+  .team-page .member-ministries,
+  .team-page .member-actions {
+    padding-left: 0;
+  }
+}
