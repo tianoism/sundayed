@@ -6,6 +6,7 @@ import {
   removeTeamMember,
   revokeTeamInvite,
   saveMemberMinistries,
+  updateTeamMemberRole,
 } from '../lib/api'
 import { errorMessage, useAuth } from '../lib/AuthContext'
 import type { MembershipRole, MinistryNode, TeamData, TeamInvite, TeamMember } from '../lib/types'
@@ -29,6 +30,8 @@ export default function TeamPage() {
   const [copied, setCopied] = useState('')
   const [showPastInvites, setShowPastInvites] = useState(false)
   const [editingMemberId, setEditingMemberId] = useState<string | null>(null)
+  const [roleChangeMemberId, setRoleChangeMemberId] = useState<string | null>(null)
+  const [roleChangeNodes, setRoleChangeNodes] = useState<Set<string>>(new Set())
   const [selectedMemberNodes, setSelectedMemberNodes] = useState<Set<string>>(new Set())
   const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null)
 
@@ -115,6 +118,19 @@ export default function TeamPage() {
     return succeeded
   }
 
+  async function handleChangeRole(member: TeamMember, nextRole: TeamMember['role']) {
+  if (!church || !user) return false
+  const scopeIds = nextRole === 'leader' ? [...roleChangeNodes] : []
+  const succeeded = await withAction(() =>
+    updateTeamMemberRole(church.id, member, nextRole, user.id, scopeIds)
+  )
+  if (succeeded) {
+    setRoleChangeMemberId(null)
+    setRoleChangeNodes(new Set())
+  }
+  return succeeded
+}
+  
   async function handleRevokeInvite(invite: TeamInvite) {
     if (!church) return
     await withAction(() => revokeTeamInvite(church.id, invite))
@@ -238,22 +254,43 @@ export default function TeamPage() {
                           <button
                             className="small-action"
                             type="button"
-                            onClick={() =>
-                              editingMemberId === member.id
-                                ? setEditingMemberId(null)
-                                : startEditingMember(member)
-                            }
+                            onClick={() => {
+                              if (editingMemberId === member.id) {
+                                setEditingMemberId(null)
+                              } else {
+                                startEditingMember(member)
+                                setRoleChangeMemberId(null)
+                              }
+                            }}
                             disabled={busy}
                           >
                             {editingMemberId === member.id ? 'Close' : 'Edit scope'}
                           </button>
                         )}
                         <button
+                          className="small-action"
+                          type="button"
+                          onClick={() => {
+                            if (roleChangeMemberId === member.id) {
+                              setRoleChangeMemberId(null)
+                            } else {
+                              setRoleChangeMemberId(member.id)
+                              setRoleChangeNodes(new Set(assignmentsByMember.get(member.id) ?? []))
+                              setEditingMemberId(null)
+                              setConfirmRemoveId(null)
+                            }
+                          }}
+                          disabled={busy}
+                        >
+                          {member.role === 'admin' ? 'Make head' : 'Make admin'}
+                        </button>
+                        <button
                           className="small-action remove-action"
                           type="button"
                           onClick={() => {
                             setConfirmRemoveId(confirmRemoveId === member.id ? null : member.id)
                             setEditingMemberId(null)
+                            setRoleChangeMemberId(null)
                           }}
                           disabled={busy}
                         >
@@ -264,67 +301,65 @@ export default function TeamPage() {
                       <span aria-hidden="true" />
                     )}
                   </div>
-                  {editingMemberId === member.id && isAdmin && member.role === 'leader' && (
-                    <div className="member-edit-panel">
-                      <div>
-                        <h3>Edit scope for {member.email}</h3>
-                        <p>
-                          Select one or more ministries or branches. A selected item covers its roles
-                          and everything below it.
-                        </p>
+                  
+                  {roleChangeMemberId === member.id && isAdmin && !isSelf && (
+                    member.role === 'admin' ? (
+                      <div className="member-edit-panel">
+                        <div>
+                          <h3>Change {member.email} to Head</h3>
+                          <p>Select at least one ministry or branch this head will manage.</p>
+                        </div>
+                        <TreeChecklist
+                          nodes={data.nodes}
+                          selected={roleChangeNodes}
+                          setSelected={setRoleChangeNodes}
+                          disabled={busy}
+                        />
+                        {roleChangeNodes.size === 0 && (
+                          <p className="scope-required-note">Select at least one ministry or branch.</p>
+                        )}
+                        <div className="edit-panel-actions">
+                          <button
+                            className="primary-button"
+                            type="button"
+                            onClick={() => void handleChangeRole(member, 'leader')}
+                            disabled={busy || roleChangeNodes.size === 0}
+                          >
+                            {busy ? 'Saving…' : 'Set as Head'}
+                          </button>
+                          <button
+                            className="cancel-button"
+                            type="button"
+                            onClick={() => setRoleChangeMemberId(null)}
+                            disabled={busy}
+                          >
+                            Cancel
+                          </button>
+                        </div>
                       </div>
-                      <TreeChecklist
-                        nodes={data.nodes}
-                        selected={selectedMemberNodes}
-                        setSelected={setSelectedMemberNodes}
-                        disabled={busy}
-                      />
-                      {selectedMemberNodes.size === 0 && (
-                        <p className="scope-required-note">Select at least one ministry or branch.</p>
-                      )}
-                      <div className="edit-panel-actions">
+                    ) : (
+                      <div className="member-confirm">
+                        <p>
+                          Promote <strong>{member.email}</strong> to <strong>Admin</strong>? They will have full church access and their specific scope assignments will be cleared.
+                        </p>
                         <button
                           className="primary-button"
                           type="button"
-                          onClick={() => void handleSaveMemberMinistries(member)}
-                          disabled={busy || selectedMemberNodes.size === 0}
+                          onClick={() => void handleChangeRole(member, 'admin')}
+                          disabled={busy}
                         >
-                          {busy ? 'Saving…' : 'Save scope'}
+                          {busy ? 'Saving…' : 'Promote to Admin'}
                         </button>
                         <button
                           className="cancel-button"
                           type="button"
-                          onClick={() => setEditingMemberId(null)}
+                          onClick={() => setRoleChangeMemberId(null)}
                           disabled={busy}
                         >
                           Cancel
                         </button>
                       </div>
-                    </div>
-                  )}
-                  {confirmRemoveId === member.id && isAdmin && !isSelf && (
-                    <div className="member-confirm">
-                      <p>
-                        Remove <strong>{member.email}</strong> from this church?
-                        {member.role === 'leader' ? ' Their ministry assignments will also be removed.' : ''}
-                      </p>
-                      <button
-                        className="danger-button"
-                        type="button"
-                        onClick={() => void handleRemoveMember(member)}
-                        disabled={busy}
-                      >
-                        {busy ? 'Removing…' : 'Remove member'}
-                      </button>
-                      <button
-                        className="cancel-button"
-                        type="button"
-                        onClick={() => setConfirmRemoveId(null)}
-                        disabled={busy}
-                      >
-                        Cancel
-                      </button>
-                    </div>
+                    )
                   )}
                 </article>
               )
