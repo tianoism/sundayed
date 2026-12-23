@@ -21,7 +21,7 @@ import {
 import { errorMessage, useAuth } from '../lib/AuthContext'
 import type { ChurchTag, MinistryNode, Person, StructureData, StructureMember, StructureSection } from '../lib/types'
 import { structureLevel } from '../lib/structureLevel'
-import { formatName, hasDuplicateName, nameKey } from '../lib/formatName'
+import { formatName, hasDuplicateName } from '../lib/formatName'
 import { duplicateNameMessage } from '../lib/nameErrors'
 import { DirectionalIcon, StandardIcon } from './ui'
 import { expandableNodeIds, reconcileExpandedNodes } from '../lib/structureExpansion'
@@ -53,7 +53,7 @@ export default function StructurePage() {
   const [addingSection, setAddingSection] = useState(false)
   const [editingSectionId, setEditingSectionId] = useState<string | null>(null)
   const [editSectionName, setEditSectionName] = useState('')
-  const tag = hasDuplicateName(tagName, data.tags)
+  const tagDuplicate = hasDuplicateName(tagName, data.tags)
 
   const isAdmin = role === 'admin'
   const refresh = useCallback(async () => {
@@ -183,7 +183,7 @@ export default function StructurePage() {
   async function addRootNode(name: string, levelLabel: string) {
     if (!church) return
     const cleanName = formatName(name)
-    if (hasDuplicateName(cleanName, data.nodes)) return
+    if (!cleanName) return
     const nextOrder = visibleNodes.filter((node) => node.parent_id === null).reduce((max, node) => Math.max(max, node.sort_order), -1) + 1
     const added = await mutate(async () => {
       await createMinistryNode({
@@ -220,7 +220,7 @@ export default function StructurePage() {
   async function handleCreateChild(parent: MinistryNode, name: string, tagId: string | null, levelLabel: string): Promise<boolean> {
     if (!church) return false
     const cleanName = formatName(name)
-    if (hasDuplicateName(cleanName, data.nodes)) return false
+    if (!cleanName) return false
     const siblings = data.nodes.filter((node) => node.parent_id === parent.id)
     const nextOrder = siblings.reduce((max, node) => Math.max(max, node.sort_order), -1) + 1
     const added = await mutate(async () => {
@@ -241,18 +241,8 @@ export default function StructurePage() {
   async function handleAddSlots(parent: MinistryNode, baseName: string, count: number, tagId: string): Promise<boolean> {
     if (!church) return false
     const cleanBase = formatName(baseName)
+    if (!cleanBase) return false
     const names = Array.from({ length: count }, (_, index) => formatName(count === 1 ? cleanBase : `${cleanBase} ${index + 1}`))
-    const seen = new Set<string>()
-    const collisions = names.filter((name) => {
-      const key = nameKey(name)
-      if (seen.has(key) || const duplicate = false
-      seen.add(key)
-      return false
-    })
-    if (collisions.length) {
-      setError(`These role names are already used: ${[...new Set(collisions)].join(', ')}.`)
-      return false
-    }
     const siblings = data.nodes.filter((node) => node.parent_id === parent.id)
     const firstOrder = siblings.reduce((max, node) => Math.max(max, node.sort_order), -1) + 1
     const added = await mutate(async () => {
@@ -274,7 +264,7 @@ export default function StructurePage() {
   async function handleNodeRename(node: MinistryNode, name: string): Promise<boolean> {
     if (!church) return false
     const cleanName = formatName(name)
-    if (hasDuplicateName(cleanName, data.nodes, node.id)) return false
+    if (!cleanName) return false
     return mutate(async () => { await renameMinistryNode(church.id, node, cleanName) })
   }
 
@@ -842,7 +832,7 @@ function TagsPanel({ tags, nodes, isAdmin, busy, tagName, setTagName, tagDuplica
   )
 }
 
-function AddRootForm({ nodes, disabled, onCancel, onSubmit }: { nodes: MinistryNode[]; disabled: boolean; onCancel: () => void; onSubmit: (name: string, levelLabel: string) => Promise<void> }) {
+function AddRootForm({ disabled, onCancel, onSubmit }: { nodes: MinistryNode[]; disabled: boolean; onCancel: () => void; onSubmit: (name: string, levelLabel: string) => Promise<void> }) {
   const [name, setName] = useState('')
   const [levelLabel, setLevelLabel] = useState('')
   const duplicate = false
@@ -852,7 +842,6 @@ function AddRootForm({ nodes, disabled, onCancel, onSubmit }: { nodes: MinistryN
       <input id="new-root-name" autoComplete="off" value={name} onChange={(event) => setName(event.target.value)} onBlur={(event) => setName(formatName(event.target.value))} maxLength={100} placeholder="e.g. Worship Team, Board, Small Groups" required autoFocus />
       <label htmlFor="new-root-level">Level label (optional)</label>
       <input id="new-root-level" autoComplete="off" value={levelLabel} onChange={(event) => setLevelLabel(event.target.value)} maxLength={40} placeholder="e.g. Department, Ministry, Group" />
-      {duplicate && <p className="inline-field-error" role="status">{duplicateNameMessage('structure', name)}</p>}
       <button className="primary-button" type="submit" disabled={disabled || !name.trim() || duplicate}>Add item</button>
       <button className="cancel-button" type="button" onClick={onCancel} disabled={disabled}>Cancel</button>
     </form>
@@ -925,7 +914,7 @@ function TreeNode({
   const moreButtonRef = useRef<HTMLButtonElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
   const subtreeCount = countSubtree(node.id, nodes)
-  const duplicate = false
+  const renameDuplicate = false
 
   function closeMenu(returnFocus = false) {
     const trigger = openMenu === 'add' ? addButtonRef.current : moreButtonRef.current
@@ -1082,7 +1071,6 @@ function TreeNode({
         />
       )}
 
-      {editing && isAdmin && renameDuplicate && <p className="inline-field-error structure-row-field-error" role="status">{duplicateNameMessage('structure', editName)}</p>}
       {addingChild && isAdmin && <AddChildForm node={node} nodes={allNodes} childLabel={addingChild} tags={tags} disabled={busy} onCancel={() => setAddingChild(null)} onSubmit={onCreateChild} />}
       {addingSlots && isAdmin && <AddSlotsForm node={node} nodes={allNodes} tags={tags} disabled={busy} onCancel={() => setAddingSlots(false)} onSubmit={onAddSlots} />}
       {confirmDelete && isAdmin && (
@@ -1128,7 +1116,7 @@ function TreeNode({
   )
 }
 
-function AddChildForm({ node, nodes, childLabel, tags, disabled, onCancel, onSubmit }: { node: MinistryNode; nodes: MinistryNode[]; childLabel: string; tags: ChurchTag[]; disabled: boolean; onCancel: () => void; onSubmit: (parent: MinistryNode, name: string, tagId: string | null, levelLabel: string) => Promise<boolean> }) {
+function AddChildForm({ node, childLabel, tags, disabled, onCancel, onSubmit }: { node: MinistryNode; nodes: MinistryNode[]; childLabel: string; tags: ChurchTag[]; disabled: boolean; onCancel: () => void; onSubmit: (parent: MinistryNode, name: string, tagId: string | null, levelLabel: string) => Promise<boolean> }) {
   const [name, setName] = useState('')
   const [tagId, setTagId] = useState('')
   const [levelLabel, setLevelLabel] = useState('')
@@ -1148,27 +1136,18 @@ function AddChildForm({ node, nodes, childLabel, tags, disabled, onCancel, onSub
           </select>
         </>
       )}
-      {duplicate && <p className="inline-field-error" role="status">{duplicateNameMessage('structure', name)}</p>}
       <button className="primary-button" type="submit" disabled={disabled || !name.trim() || duplicate || (childLabel === 'role' && !tagId)}>Add {childLabel}</button>
       <button className="cancel-button" type="button" onClick={onCancel}>Cancel</button>
     </form>
   )
 }
 
-function AddSlotsForm({ node, nodes, tags, disabled, onCancel, onSubmit }: { node: MinistryNode; nodes: MinistryNode[]; tags: ChurchTag[]; disabled: boolean; onCancel: () => void; onSubmit: (node: MinistryNode, baseName: string, count: number, tagId: string) => Promise<boolean> }) {
+function AddSlotsForm({ node, tags, disabled, onCancel, onSubmit }: { node: MinistryNode; nodes: MinistryNode[]; tags: ChurchTag[]; disabled: boolean; onCancel: () => void; onSubmit: (node: MinistryNode, baseName: string, count: number, tagId: string) => Promise<boolean> }) {
   const [baseName, setBaseName] = useState('')
   const [count, setCount] = useState(1)
   const [tagId, setTagId] = useState('')
-  const names = Array.from({ length: count }, (_, index) => formatName(count === 1 ? baseName : `${baseName} ${index + 1}`)).filter(Boolean)
-  const seen = new Set<string>()
-  const collisions = [...new Set(names.filter((name) => {
-    const key = nameKey(name)
-    const collision = seen.has(key) || hasDuplicateName(name, nodes)
-    seen.add(key)
-    return collision
-  }))]
   return (
-    <form className="tree-inline-form add-slots-form" onSubmit={(event) => { event.preventDefault(); if (formatName(baseName) && tagId && !collisions.length) void onSubmit(node, formatName(baseName), count, tagId).then((created) => { if (created) onCancel() }) }}>
+    <form className="tree-inline-form add-slots-form" onSubmit={(event) => { event.preventDefault(); if (formatName(baseName) && tagId) void onSubmit(node, formatName(baseName), count, tagId).then((created) => { if (created) onCancel() }) }}>
       <label>Base name</label>
       <input autoComplete="off" aria-label="Role base name" value={baseName} onChange={(event) => setBaseName(event.target.value)} onBlur={(event) => setBaseName(formatName(event.target.value))} placeholder="e.g. Backup" maxLength={80} required />
       <label>Count</label>
@@ -1178,8 +1157,7 @@ function AddSlotsForm({ node, nodes, tags, disabled, onCancel, onSubmit }: { nod
         <option value="" disabled>Choose a tag…</option>
         {tags.map((tag) => <option key={tag.id} value={tag.id}>{tag.name}</option>)}
       </select>
-      {collisions.length > 0 && <p className="inline-field-error" role="status">These role names are already used: {collisions.join(', ')}. No roles will be created.</p>}
-      <button className="primary-button" type="submit" disabled={disabled || !baseName.trim() || !tagId || collisions.length > 0}>Add several roles</button>
+      <button className="primary-button" type="submit" disabled={disabled || !baseName.trim() || !tagId}>Add several roles</button>
       <button className="cancel-button" type="button" onClick={onCancel}>Cancel</button>
     </form>
   )
