@@ -197,6 +197,22 @@ export default function VolunteersPage() {
     if (success) setDeleteTarget(null)
   }
 
+async function removeTagFromVolunteer(volunteer: Volunteer, tagId: string) {
+    if (!church) return
+    const currentTagIds = tagIdsByVolunteer.get(volunteer.id) ?? []
+    const nextTagIds = currentTagIds.filter((id) => id !== tagId)
+    const input: VolunteerInput = {
+      name: volunteer.name,
+      contact: volunteer.contact ?? '',
+      notes: volunteer.notes ?? '',
+      active: volunteer.active,
+      tagIds: nextTagIds,
+    }
+    await withAction(async () => {
+      await updateVolunteer(church.id, volunteer, input, currentTagIds)
+    })
+  }
+  
   async function handleCsvFile(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0]
     event.target.value = ''
@@ -358,10 +374,11 @@ export default function VolunteersPage() {
                         tagIds={tagIdsByVolunteer.get(volunteer.id) ?? []}
                         tagById={tagById}
                         statusLabel={statusLabel}
-                        isVolunteer={volunteerPersonIds.has(volunteer.id)}
+                        busy={busy}
                         onEdit={() => setEditingVolunteer(volunteer)}
                         onArchive={() => void saveInactive(volunteer)}
                         onDelete={() => setDeleteTarget(volunteer)}
+                        onRemoveTag={(tagId) => void removeTagFromVolunteer(volunteer, tagId)}
                       />
                     )
                   })}
@@ -373,16 +390,17 @@ export default function VolunteersPage() {
                 const person = personById.get(volunteer.id)
                 const statusLabel = person?.status_id ? statusById.get(person.status_id)?.name : undefined
                 return (
-                  <PersonCard
+                 <PersonCard
                     key={volunteer.id}
                     volunteer={volunteer}
                     tagIds={tagIdsByVolunteer.get(volunteer.id) ?? []}
                     tagById={tagById}
                     statusLabel={statusLabel}
-                    isVolunteer={volunteerPersonIds.has(volunteer.id)}
+                    busy={busy}
                     onEdit={() => setEditingVolunteer(volunteer)}
                     onArchive={() => void saveInactive(volunteer)}
                     onDelete={() => setDeleteTarget(volunteer)}
+                    onRemoveTag={(tagId) => void removeTagFromVolunteer(volunteer, tagId)}
                   />
                 )
               })}
@@ -500,25 +518,27 @@ function PersonTableRow({
   tagIds,
   tagById,
   statusLabel,
-  isVolunteer,
+  busy,
   onEdit,
   onArchive,
   onDelete,
+  onRemoveTag,
 }: {
   volunteer: Volunteer
   tagIds: string[]
   tagById: Map<string, ChurchTag>
   statusLabel?: string
-  isVolunteer: boolean
+  busy: boolean
   onEdit: () => void
   onArchive: () => void
   onDelete: () => void
+  onRemoveTag: (tagId: string) => void
 }) {
   return (
     <tr>
       <td className="volunteer-name-cell">{volunteer.name}</td>
       <td>{volunteer.contact || '—'}</td>
-      <td><PersonTagChips tagIds={tagIds} tagById={tagById} isVolunteer={isVolunteer} /></td>
+      <td><PersonTagChips tagIds={tagIds} tagById={tagById} onRemoveTag={onRemoveTag} disabled={busy} /></td>
       <td><StatusChip active={volunteer.active} statusLabel={statusLabel} /></td>
       <td>
         <div className="row-actions">
@@ -536,19 +556,21 @@ function PersonCard({
   tagIds,
   tagById,
   statusLabel,
-  isVolunteer,
+  busy,
   onEdit,
   onArchive,
   onDelete,
+  onRemoveTag,
 }: {
   volunteer: Volunteer
   tagIds: string[]
   tagById: Map<string, ChurchTag>
   statusLabel?: string
-  isVolunteer: boolean
+  busy: boolean
   onEdit: () => void
   onArchive: () => void
   onDelete: () => void
+  onRemoveTag: (tagId: string) => void
 }) {
   return (
     <article className="volunteer-card">
@@ -559,7 +581,7 @@ function PersonCard({
         </div>
         <StatusChip active={volunteer.active} statusLabel={statusLabel} />
       </div>
-      <PersonTagChips tagIds={tagIds} tagById={tagById} isVolunteer={isVolunteer} />
+      <PersonTagChips tagIds={tagIds} tagById={tagById} onRemoveTag={onRemoveTag} disabled={busy} />
       <div className="volunteer-card-actions">
         <button type="button" onClick={onEdit}>Edit</button>
         {volunteer.active && <button type="button" onClick={onArchive}>Archive</button>}
@@ -569,13 +591,48 @@ function PersonCard({
   )
 }
 
-function PersonTagChips({ tagIds, tagById, isVolunteer }: { tagIds: string[]; tagById: Map<string, ChurchTag>; isVolunteer: boolean }) {
-  const tags = tagIds.map((id) => tagById.get(id)).filter((tag): tag is ChurchTag => Boolean(tag))
+function PersonTagChips({
+  tagIds,
+  tagById,
+  onRemoveTag,
+  disabled = false,
+}: {
+  tagIds: string[]
+  tagById: Map<string, ChurchTag>
+  onRemoveTag?: (tagId: string) => void
+  disabled?: boolean
+}) {
+  const tags = tagIds
+    .map((id) => tagById.get(id))
+    .filter((tag): tag is ChurchTag => Boolean(tag))
+
+  if (tags.length === 0) {
+    return (
+      <div className="volunteer-tag-chips">
+        <span className="no-volunteer-tags">—</span>
+      </div>
+    )
+  }
+
   return (
     <div className="volunteer-tag-chips">
-      {isVolunteer && <span className="volunteer-tag-chip">Volunteer</span>}
-      {tags.map((tag) => <span className="volunteer-tag-chip" key={tag.id}>{tag.name}</span>)}
-      {!isVolunteer && tags.length === 0 && <span className="no-volunteer-tags">—</span>}
+      {tags.map((tag) => (
+        <span className="volunteer-tag-chip" key={tag.id}>
+          {tag.name}
+          {onRemoveTag && (
+            <button
+              type="button"
+              className="tag-chip-remove"
+              aria-label={`Remove ${tag.name}`}
+              title={`Remove ${tag.name}`}
+              disabled={disabled}
+              onClick={() => onRemoveTag(tag.id)}
+            >
+              ×
+            </button>
+          )}
+        </span>
+      ))}
     </div>
   )
 }
@@ -609,6 +666,7 @@ function PersonEditor({
   onCreateTag: (name: string) => Promise<ChurchTag>
 }) {
   const dialogRef = useDialogAccessibility<HTMLElement>(onClose)
+  
   const [name, setName] = useState(volunteer?.name ?? '')
   const [contact, setContact] = useState(volunteer?.contact ?? '')
   const [notes, setNotes] = useState(volunteer?.notes ?? '')
@@ -620,6 +678,10 @@ function PersonEditor({
   const [tagSaving, setTagSaving] = useState(false)
   const [pastoralNotes, setPastoralNotes] = useState<PersonPastoralNote[]>([])
   const [pastoralLoading, setPastoralLoading] = useState(false)
+  const volunteerTag = useMemo(
+    () => tags.find((tag) => nameKey(tag.name) === nameKey('Volunteer')) ?? null,
+    [tags]
+  )
 
   useEffect(() => {
     if (!isAdmin || !volunteer || !churchId) {
@@ -662,8 +724,14 @@ function PersonEditor({
   function toggleTag(id: string) {
     setSelected((current) => {
       const next = new Set(current)
-      if (next.has(id)) next.delete(id)
-      else next.add(id)
+      if (next.has(id)) {
+        next.delete(id)
+      } else {
+        next.add(id)
+        if (volunteerTag && id !== volunteerTag.id) {
+          next.add(volunteerTag.id)
+        }
+      }
       return next
     })
   }
