@@ -10,17 +10,15 @@ import {
   loadScheduleEventsInRange,
   loadScheduleSeries,
   loadSlotAssignmentWorkspace,
-  loadEventTypeValues,
   loadStructure,
+  loadStructureSections,
   updateScheduleEvent,
 } from '../lib/api'
 import { errorMessage, useAuth } from '../lib/AuthContext'
 import { useDialogAccessibility } from '../lib/useDialogAccessibility'
 import { DirectionalIcon, StandardIcon } from './ui'
 import { isNodeWithinScope } from '../lib/ministryScope'
-import type { EventSlot, ScheduleEvent, ScheduleEventInput } from '../lib/types'
-import { buildEventTypeOptions, normalizeEventType, type EventTypeOption } from '../lib/eventTypes'
-import EventTypeCombobox from './EventTypeCombobox'
+import type { EventSlot, MinistryNode, ScheduleEvent, ScheduleEventInput, StructureSection } from '../lib/types'
 
 type CalendarDate = { year: number; month: number; day: number }
 type Recurrence = 'none' | 'weekly' | 'fortnightly'
@@ -48,20 +46,21 @@ export default function SchedulePage() {
   const [creatingDate, setCreatingDate] = useState<string | null>(null)
   const [editingEvent, setEditingEvent] = useState<ScheduleEvent | null>(null)
   const [duplicatingEvents, setDuplicatingEvents] = useState(false)
-  const [eventTypeOptions, setEventTypeOptions] = useState<EventTypeOption[]>([])
-  const [eventTypesLoading, setEventTypesLoading] = useState(true)
-  const [eventTypesError, setEventTypesError] = useState('')
+const [schedulingSections, setSchedulingSections] = useState<StructureSection[]>([])
+  const [sectionsLoading, setSectionsLoading] = useState(true)
+  const [sectionsError, setSectionsError] = useState('')
 
-  const refreshEventTypes = useCallback(async () => {
+  const refreshSchedulingSections = useCallback(async () => {
     if (!church) return
-    setEventTypesLoading(true)
-    setEventTypesError('')
+    setSectionsLoading(true)
+    setSectionsError('')
     try {
-      setEventTypeOptions(buildEventTypeOptions(await loadEventTypeValues(church.id)))
+      const allSections = await loadStructureSections(church.id)
+      setSchedulingSections(allSections.filter((section) => section.use_for_scheduling))
     } catch (loadError) {
-      setEventTypesError(errorMessage(loadError))
+      setSectionsError(errorMessage(loadError))
     } finally {
-      setEventTypesLoading(false)
+      setSectionsLoading(false)
     }
   }, [church])
 
@@ -93,7 +92,7 @@ export default function SchedulePage() {
   }, [church, rangeStart, rangeEnd])
 
   useEffect(() => { void refresh() }, [refresh])
-  useEffect(() => { void refreshEventTypes() }, [refreshEventTypes])
+  useEffect(() => { void refreshSchedulingSections() }, [refreshSchedulingSections])
 
   const eventsByDate = useMemo(() => {
     const map = new Map<string, ScheduleEvent[]>()
@@ -204,9 +203,9 @@ export default function SchedulePage() {
         {selectedDayEvents.length === 0 ? <p className="selected-day-empty">No events for this day.</p> : <div className="selected-event-cards">{selectedDayEvents.map((event) => <button className="selected-event-card" key={event.id} type="button" onClick={() => setSelectedEvent(event)}><span className="selected-event-time">{event.start_time ? formatTime(event.start_time) : 'All day'}</span><span className="selected-event-main"><strong>{event.title}</strong><small>{event.event_type}</small></span><span className="selected-event-count">{filledCounts[event.id] ?? 0}/{slots.filter((slot) => slot.event_id === event.id).length} filled</span><span className="selected-event-arrow"><DirectionalIcon direction="next" size={16} /></span></button>)}</div>}
       </section>
 
-      {creatingDate && <EventForm key={`create-${creatingDate}`} mode="create" churchId={church?.id ?? ''} initialDate={creatingDate} isAdmin={isAdmin} eventTypeOptions={eventTypeOptions} eventTypesLoading={eventTypesLoading} eventTypesError={eventTypesError} onRetryEventTypes={() => void refreshEventTypes()} onClose={() => setCreatingDate(null)} onSaved={refresh} />}
+      {creatingDate && <EventForm key={`create-${creatingDate}`} mode="create" churchId={church?.id ?? ''} initialDate={creatingDate} isAdmin={isAdmin} schedulingSections={schedulingSections} sectionsLoading={sectionsLoading} sectionsError={sectionsError} onRetrySections={() => void refreshSchedulingSections()} onClose={() => setCreatingDate(null)} onSaved={refresh} />}
       {duplicatingEvents && isAdmin && church && <DuplicateEventsDialog churchId={church.id} initialMonth={month} onClose={() => setDuplicatingEvents(false)} />}
-      {editingEvent && <EventForm key={`edit-${editingEvent.id}`} mode="edit" churchId={church?.id ?? ''} initialDate={editingEvent.event_date} event={editingEvent} isAdmin={isAdmin} eventTypeOptions={eventTypeOptions} eventTypesLoading={eventTypesLoading} eventTypesError={eventTypesError} onRetryEventTypes={() => void refreshEventTypes()} onClose={() => setEditingEvent(null)} onSaved={async () => { await refresh(); setEditingEvent(null); setSelectedEvent(null) }} />}
+      {editingEvent && <EventForm key={`edit-${editingEvent.id}`} mode="edit" churchId={church?.id ?? ''} initialDate={editingEvent.event_date} event={editingEvent} isAdmin={isAdmin} schedulingSections={schedulingSections} sectionsLoading={sectionsLoading} sectionsError={sectionsError} onRetrySections={() => void refreshSchedulingSections()} onClose={() => setEditingEvent(null)} onSaved={async () => { await refresh(); setEditingEvent(null); setSelectedEvent(null) }} />}
       {selectedEvent && <EventDetailsPanel event={selectedEvent} slots={slots.filter((slot) => slot.event_id === selectedEvent.id)} filledCount={filledCounts[selectedEvent.id] ?? 0} isAdmin={isAdmin} churchId={church?.id ?? ''} busy={busy} actionError={error} onClose={() => setSelectedEvent(null)} onEdit={() => { setEditingEvent(selectedEvent); setSelectedEvent(null) }} onDelete={() => void handleDelete(selectedEvent)} onDeleteSeries={() => void handleDeleteSeries(selectedEvent)} />}
       {dayListDate && <DayEventsPanel date={dayListDate} events={dayListEvents} filledCounts={filledCounts} slots={slots} onClose={() => setDayListDate(null)} onSelect={(event) => { setDayListDate(null); setSelectedEvent(event) }} />}
     </section>
@@ -324,10 +323,33 @@ function DuplicateEventsDialog({ churchId, initialMonth, onClose }: { churchId: 
   </div>
 }
 
-function EventForm({ mode, churchId, initialDate, event, isAdmin, eventTypeOptions, eventTypesLoading, eventTypesError, onRetryEventTypes, onClose, onSaved }: { mode: 'create' | 'edit'; churchId: string; initialDate: string; event?: ScheduleEvent; isAdmin: boolean; eventTypeOptions: EventTypeOption[]; eventTypesLoading: boolean; eventTypesError: string; onRetryEventTypes: () => void; onClose: () => void; onSaved: () => Promise<void> }) {
+function EventForm({
+  mode,
+  churchId,
+  initialDate,
+  event,
+  isAdmin,
+  schedulingSections,
+  sectionsLoading,
+  sectionsError,
+  onRetrySections,
+  onClose,
+  onSaved,
+}: {
+  mode: 'create' | 'edit'
+  churchId: string
+  initialDate: string
+  event?: ScheduleEvent
+  isAdmin: boolean
+  schedulingSections: StructureSection[]
+  sectionsLoading: boolean
+  sectionsError: string
+  onRetrySections: () => void
+  onClose: () => void
+  onSaved: () => Promise<void>
+}) {
   const [title, setTitle] = useState(event?.title ?? '')
-  const [eventType, setEventType] = useState(event?.event_type ?? '')
-  const [eventTypeTouched, setEventTypeTouched] = useState(false)
+  const [selectedSectionId, setSelectedSectionId] = useState<string>(event?.section_id ?? '')
   const [eventDate, setEventDate] = useState(event?.event_date ?? initialDate)
   const [startTime, setStartTime] = useState((event?.start_time ?? '').slice(0, 5))
   const [notes, setNotes] = useState(event?.notes ?? '')
@@ -335,7 +357,7 @@ function EventForm({ mode, churchId, initialDate, event, isAdmin, eventTypeOptio
   const [recurrence, setRecurrence] = useState<Recurrence>('none')
   const [occurrenceCount, setOccurrenceCount] = useState(4)
   const [structureLoading, setStructureLoading] = useState(mode === 'create')
-  const [hasSlots, setHasSlots] = useState(mode === 'edit')
+  const [structureNodes, setStructureNodes] = useState<MinistryNode[]>([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [oneSaved, setOneSaved] = useState(false)
@@ -347,19 +369,38 @@ function EventForm({ mode, churchId, initialDate, event, isAdmin, eventTypeOptio
   const dialogRef = useDialogAccessibility<HTMLElement>(onClose)
 
   useEffect(() => {
-    if (mode === 'create' && !eventTypeTouched && !eventType && eventTypeOptions.length) setEventType(eventTypeOptions[0].label)
-  }, [mode, eventType, eventTypeOptions, eventTypeTouched])
+    if (mode === 'create' && !selectedSectionId && schedulingSections.length === 1) {
+      setSelectedSectionId(schedulingSections[0].id)
+    }
+  }, [mode, selectedSectionId, schedulingSections])
 
   useEffect(() => {
     if (mode !== 'create' || !churchId) return
     let active = true
     loadStructure(churchId).then((structure) => {
-      if (active) setHasSlots(structure.nodes.some((node) => node.tag_id !== null))
+      if (active) setStructureNodes(structure.nodes)
     }).catch((structureError: unknown) => {
       if (active) setError(errorMessage(structureError))
     }).finally(() => { if (active) setStructureLoading(false) })
     return () => { active = false }
   }, [churchId, mode])
+
+  const schedulableSectionIds = useMemo(
+    () => new Set(schedulingSections.map((section) => section.id)),
+    [schedulingSections],
+  )
+
+  const hasSlots = useMemo(() => {
+    if (mode === 'edit') return true
+    return structureNodes.some((node) => {
+      if (node.tag_id === null) return false
+      if (selectedSectionId) return node.section_id === selectedSectionId
+      return node.section_id ? schedulableSectionIds.has(node.section_id) : false
+    })
+  }, [mode, structureNodes, selectedSectionId, schedulableSectionIds])
+
+  const selectedSectionName = schedulingSections.find((section) => section.id === selectedSectionId)?.name ?? ''
+  const resolvedEventType = selectedSectionName || event?.event_type || 'All scheduling sections'
 
   const dates = useMemo(() => makeOccurrences(eventDate, recurrence, recurrence === 'none' ? 1 : occurrenceCount), [eventDate, recurrence, occurrenceCount])
   const editingFrozen = Boolean(seriesId)
@@ -367,12 +408,13 @@ function EventForm({ mode, churchId, initialDate, event, isAdmin, eventTypeOptio
   function eventInput(date: string, currentSeriesId: string | null): ScheduleEventInput {
     return {
       title: title.trim(),
-      event_type: normalizeEventType(eventType),
+      event_type: resolvedEventType,
       event_date: date,
       start_time: startTime || null,
       allow_overlap: allowOverlap,
       notes: notes.trim() || null,
       series_id: currentSeriesId,
+      section_id: selectedSectionId || null,
     }
   }
 
@@ -436,8 +478,14 @@ function EventForm({ mode, churchId, initialDate, event, isAdmin, eventTypeOptio
     eventObject.preventDefault()
     if (!isAdmin) return
     if (!title.trim()) { setError('Enter an event title.'); return }
-    if (!normalizeEventType(eventType)) { setError('Enter an event type.'); return }
-    if (mode === 'create' && !hasSlots) { setError('Add at least one role to your church structure before creating an event.'); return }
+    if (mode === 'create' && schedulingSections.length === 0) {
+      setError('Turn on "Use for scheduling" for at least one Structure section first.')
+      return
+    }
+    if (mode === 'create' && !hasSlots) {
+      setError('Add at least one tagged role to the selected scheduling structure before creating an event.')
+      return
+    }
     if (mode === 'edit') { await saveSingle(); return }
     if (recurrence === 'none') { await saveSingle(); return }
     await saveSeries(dates)
@@ -446,21 +494,22 @@ function EventForm({ mode, churchId, initialDate, event, isAdmin, eventTypeOptio
   const canRetry = mode === 'create' && Boolean(seriesId) && failedDates.length > 0
   const inputsDisabled = busy || oneSaved || editingFrozen || !isAdmin
 
-
   return <div className="schedule-modal-backdrop" role="presentation">
     <aside ref={dialogRef} tabIndex={-1} className="event-editor" role="dialog" aria-modal="true" aria-labelledby="event-editor-heading">
       <div className="event-editor-heading"><div><p className="eyebrow">SCHEDULE</p><h2 id="event-editor-heading">{mode === 'edit' ? 'Edit event' : 'Create event'}</h2></div><button className="close-editor" type="button" aria-label="Close" onClick={onClose} disabled={busy}><StandardIcon name="close" /></button></div>
-      {oneSaved ? <EventSaveSuccess mode={mode} title={title} eventType={eventType} date={eventDate} startTime={startTime} count={seriesId ? createdDates.length : 1} eventId={createdEventId} onClose={onClose} onCreateAnother={() => { setOneSaved(false); setTitle(''); setEventDate(nextSunday(eventDate)); setNotes(''); setAllowOverlap(false); setRecurrence('none'); setOccurrenceCount(4); setSeriesId(null); setCreatedDates([]); setExistingDates([]); setFailedDates([]); setCreatedEventId(null); setError('') }} /> : <>
+      {oneSaved ? <EventSaveSuccess mode={mode} title={title} eventType={resolvedEventType} date={eventDate} startTime={startTime} count={seriesId ? createdDates.length : 1} eventId={createdEventId} onClose={onClose} onCreateAnother={() => { setOneSaved(false); setTitle(''); setEventDate(nextSunday(eventDate)); setNotes(''); setAllowOverlap(false); setRecurrence('none'); setOccurrenceCount(4); setSeriesId(null); setCreatedDates([]); setExistingDates([]); setFailedDates([]); setCreatedEventId(null); setError('') }} /> : <>
       {mode === 'create' && structureLoading && <p className="structure-check-loading">Checking your church structure…</p>}
-      {mode === 'create' && structureLoading && <p className="structure-check-loading">Checking your church structure…</p>}
-      {mode === 'create' && !structureLoading && !hasSlots && <div className="no-event-slots"><p>This church has no roles in its structure yet. Add tagged roles before creating an event.</p><Link to="/structure">Go to Structure <DirectionalIcon /></Link></div>}
+      {mode === 'create' && !structureLoading && !hasSlots && <div className="no-event-slots"><p>{schedulingSections.length === 0 ? 'No Structure section has "Use for scheduling" turned on yet.' : 'This scheduling structure has no tagged roles yet. Add tagged roles before creating an event.'}</p><Link to="/structure">Go to Structure <DirectionalIcon /></Link></div>}
       {error && <p className="message error event-form-error" role="alert">{error}</p>}
-      {oneSaved && <p className="message success event-form-success" role="status">{mode === 'edit' ? 'Event changes saved.' : 'Event created.'}</p>}
       <form className="event-form" onSubmit={(formEvent) => void submit(formEvent)}>
-        <fieldset disabled={inputsDisabled || structureLoading || (mode === 'create' && !hasSlots)}>
+        <fieldset disabled={inputsDisabled || structureLoading}>
           <label htmlFor="event-title">Title</label><input id="event-title" autoComplete="off" value={title} onChange={(inputEvent) => setTitle(inputEvent.target.value)} maxLength={120} required />
-          <label htmlFor="event-type">Type</label><EventTypeCombobox value={eventType} options={eventTypeOptions} disabled={inputsDisabled || structureLoading || (mode === 'create' && !hasSlots)} onChange={(value) => { setEventType(value); setEventTypeTouched(true) }} />
-          {eventTypesLoading ? <p id="event-type-help" className="event-type-help">Loading event types…</p> : eventTypesError ? <p id="event-type-help" className="event-type-help error">Could not load event types: {eventTypesError} <button type="button" onClick={onRetryEventTypes}>Retry</button></p> : eventTypeOptions.length === 0 ? <p id="event-type-help" className="event-type-help">Type a name such as Sunday Service or Youth Service.</p> : <span id="event-type-help" className="visually-hidden">Choose a previous type or enter a new one.</span>}
+          <label htmlFor="event-structure">Scheduling structure</label>
+          <select id="event-structure" value={selectedSectionId} onChange={(inputEvent) => setSelectedSectionId(inputEvent.target.value)} disabled={inputsDisabled || sectionsLoading || schedulingSections.length === 0}>
+            {schedulingSections.length > 1 && <option value="">All scheduling sections</option>}
+            {schedulingSections.map((section) => <option key={section.id} value={section.id}>{section.name}</option>)}
+          </select>
+          {sectionsLoading ? <p className="event-type-help">Loading scheduling structures…</p> : sectionsError ? <p className="event-type-help error">Could not load structures: {sectionsError} <button type="button" onClick={onRetrySections}>Retry</button></p> : schedulingSections.length === 0 ? <p className="event-type-help">Turn on “Use for scheduling” in Structure first.</p> : null}
           <div className="event-form-pair"><div><label htmlFor="event-date">Date</label><input id="event-date" type="date" value={eventDate} onChange={(inputEvent) => setEventDate(inputEvent.target.value)} required /></div><div><label htmlFor="event-time">Start time <span>(optional)</span></label><input id="event-time" type="time" value={startTime} onChange={(inputEvent) => setStartTime(inputEvent.target.value)} /></div></div>
           <label htmlFor="event-notes">Notes</label><textarea id="event-notes" autoComplete="off" value={notes} onChange={(inputEvent) => setNotes(inputEvent.target.value)} rows={3} maxLength={2000} />
           <label className="event-overlap-toggle"><input type="checkbox" checked={allowOverlap} onChange={(inputEvent) => setAllowOverlap(inputEvent.target.checked)} /><span className="event-checkbox" /><span>Allow volunteers to overlap at this event</span></label>
