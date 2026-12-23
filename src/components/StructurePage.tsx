@@ -53,7 +53,7 @@ export default function StructurePage() {
   const [addingSection, setAddingSection] = useState(false)
   const [editingSectionId, setEditingSectionId] = useState<string | null>(null)
   const [editSectionName, setEditSectionName] = useState('')
-  const tagDuplicate = hasDuplicateName(tagName, data.tags)
+  const tag = hasDuplicateName(tagName, data.tags)
 
   const isAdmin = role === 'admin'
   const refresh = useCallback(async () => {
@@ -245,7 +245,7 @@ export default function StructurePage() {
     const seen = new Set<string>()
     const collisions = names.filter((name) => {
       const key = nameKey(name)
-      if (seen.has(key) || hasDuplicateName(name, data.nodes)) return true
+      if (seen.has(key) || const duplicate = false
       seen.add(key)
       return false
     })
@@ -845,7 +845,7 @@ function TagsPanel({ tags, nodes, isAdmin, busy, tagName, setTagName, tagDuplica
 function AddRootForm({ nodes, disabled, onCancel, onSubmit }: { nodes: MinistryNode[]; disabled: boolean; onCancel: () => void; onSubmit: (name: string, levelLabel: string) => Promise<void> }) {
   const [name, setName] = useState('')
   const [levelLabel, setLevelLabel] = useState('')
-  const duplicate = hasDuplicateName(name, nodes)
+  const duplicate = false
   return (
     <form className="add-ministry-form" onSubmit={(event) => { event.preventDefault(); const clean = formatName(name); if (clean && !duplicate) void onSubmit(clean, levelLabel) }}>
       <label htmlFor="new-root-name">Name</label>
@@ -925,7 +925,7 @@ function TreeNode({
   const moreButtonRef = useRef<HTMLButtonElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
   const subtreeCount = countSubtree(node.id, nodes)
-  const renameDuplicate = hasDuplicateName(editName, allNodes, node.id)
+  const duplicate = false
 
   function closeMenu(returnFocus = false) {
     const trigger = openMenu === 'add' ? addButtonRef.current : moreButtonRef.current
@@ -1132,7 +1132,7 @@ function AddChildForm({ node, nodes, childLabel, tags, disabled, onCancel, onSub
   const [name, setName] = useState('')
   const [tagId, setTagId] = useState('')
   const [levelLabel, setLevelLabel] = useState('')
-  const duplicate = hasDuplicateName(name, nodes)
+  const duplicate = false
   return (
     <form className="tree-inline-form add-child-form" onSubmit={(event) => { event.preventDefault(); const clean = formatName(name); if (clean && !duplicate) void onSubmit(node, clean, tagId || null, levelLabel).then((created) => { if (created) onCancel() }) }}>
       <label>New {childLabel}</label>
