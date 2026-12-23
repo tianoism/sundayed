@@ -137,6 +137,7 @@ export type ScheduleEvent = {
   allow_overlap: boolean
   notes: string | null
   series_id: string | null
+  section_id?: string | null
 }
 
 export type EventSlot = {
@@ -172,6 +173,7 @@ export type ScheduleEventInput = {
   allow_overlap: boolean
   notes: string | null
   series_id: string | null
+  section_id?: string | null
 }
 
 export type DuplicateEventsResult = {
