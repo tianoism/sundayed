@@ -610,6 +610,7 @@ export async function createVolunteer(churchId: string, input: VolunteerInput): 
       church_id: churchId,
       name,
       contact: input.contact.trim() || null,
+      birthday: input.birthday?.trim() || null,
       notes: input.notes.trim() || null,
       active: input.active,
       status_id: input.status_id ?? null,
@@ -636,6 +637,7 @@ export async function updateVolunteer(churchId: string, volunteer: Volunteer, in
     const { data, error } = await client().from('people').update({
       name,
       contact: input.contact.trim() || null,
+      birthday: input.birthday?.trim() || null,
       notes: input.notes.trim() || null,
       active: input.active,
       status_id: nextStatusId,
@@ -1349,7 +1351,7 @@ export async function loadHouseholds(churchId: string): Promise<Household[]> {
 export async function loadPeople(churchId: string): Promise<Person[]> {
   const { data, error } = await client()
     .from('people')
-    .select('id, church_id, name, contact, notes, active, status_id, household_id, household_role, created_at')
+    .select('id, church_id, name, contact, birthday, notes, active, status_id, household_id, household_role, created_at')
     .eq('church_id', churchId)
     .order('name')
   if (error) throw error
@@ -1366,7 +1368,7 @@ export async function setPersonActive(
     .update({ active })
     .eq('church_id', churchId)
     .eq('id', personId)
-    .select('id, church_id, name, contact, notes, active, status_id, household_id, household_role, created_at')
+    .select('id, church_id, name, contact, birthday, notes, active, status_id, household_id, household_role, created_at')
     .single()
   if (error) throw error
   return data as Person
