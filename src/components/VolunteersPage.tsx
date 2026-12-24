@@ -295,6 +295,7 @@ export default function VolunteersPage() {
           <button className="secondary-button" type="button" onClick={() => downloadCsvTemplate()} disabled={busy}>Download template</button>
           <button className="secondary-button" type="button" onClick={() => exportPeople(filteredVolunteers, tagIdsByVolunteer, tagById, personById, statusById, volunteerPersonIds)} disabled={busy}>Export CSV</button>
           <button className="primary-button" type="button" onClick={() => setEditingVolunteer(null)} disabled={busy}>+ Add person</button>
+          <button className="secondary-button" type="button" onClick={() => setManagingStatuses(true)} disabled={busy}> Manage Status </button>
         </div>
       </div>
 
@@ -347,14 +348,6 @@ export default function VolunteersPage() {
             </select>
           </label>
           {isAdmin && (
-            <button
-              className="secondary-button"
-              type="button"
-              onClick={() => setManagingStatuses(true)}
-              disabled={busy}
-            >
-              Manage statuses
-            </button>
           )}
         </div>
 
@@ -958,7 +951,7 @@ function ManageStatusesPanel({
         <div className="editor-top">
           <div>
             <p className="eyebrow">CUSTOMIZABLE STATUSES</p>
-            <h2 id="manage-statuses-title">Manage statuses</h2>
+            <h2 id="manage-statuses-title">Manage Status</h2>
           </div>
           <button type="button" className="close-editor" aria-label="Close" onClick={onClose} disabled={saving || busy}>
             <StandardIcon name="close" />
@@ -989,7 +982,7 @@ function ManageStatusesPanel({
             <p className="form-no-tags">No statuses yet. Add your first status above.</p>
           ) : (
             statuses.map((status) => (
-              <div key={status.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
+              <div key={status.id} className="manage-status-row">
                 {editingId === status.id ? (
                   <>
                     <input
