@@ -54,6 +54,7 @@ export default function VolunteersPage() {
   const [search, setSearch] = useState('')
   const [tagFilter, setTagFilter] = useState('')
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
+  const [viewingVolunteer, setViewingVolunteer] = useState<Volunteer | null>(null)
   const [editingVolunteer, setEditingVolunteer] = useState<Volunteer | null | undefined>(undefined)
   const [managingStatuses, setManagingStatuses] = useState(false)
   const [deleteTarget, setDeleteTarget] = useState<Volunteer | null>(null)
@@ -189,6 +190,7 @@ export default function VolunteersPage() {
     const input: VolunteerInput = {
       name: volunteer.name,
       contact: volunteer.contact ?? '',
+      birthday: volunteer.birthday ?? person?.birthday ?? '',
       notes: volunteer.notes ?? '',
       active: false,
       status_id: volunteer.status_id ?? person?.status_id ?? null,
@@ -212,6 +214,7 @@ export default function VolunteersPage() {
     const input: VolunteerInput = {
       name: volunteer.name,
       contact: volunteer.contact ?? '',
+      birthday: volunteer.birthday ?? person?.birthday ?? '',
       notes: volunteer.notes ?? '',
       active: volunteer.active,
       status_id: volunteer.status_id ?? person?.status_id ?? null,
@@ -294,8 +297,12 @@ export default function VolunteersPage() {
         <div className="volunteer-heading-actions">
           <button className="secondary-button" type="button" onClick={() => downloadCsvTemplate()} disabled={busy}>Download template</button>
           <button className="secondary-button" type="button" onClick={() => exportPeople(filteredVolunteers, tagIdsByVolunteer, tagById, personById, statusById, volunteerPersonIds)} disabled={busy}>Export CSV</button>
+          {isAdmin && (
+            <button className="secondary-button" type="button" onClick={() => setManagingStatuses(true)} disabled={busy}>
+              Manage status
+            </button>
+          )}
           <button className="primary-button" type="button" onClick={() => setEditingVolunteer(null)} disabled={busy}>+ Add person</button>
-          <button className="secondary-button" type="button" onClick={() => setManagingStatuses(true)} disabled={busy}> Manage Status </button>
         </div>
       </div>
 
@@ -367,7 +374,6 @@ export default function VolunteersPage() {
                 <thead>
                   <tr>
                     <th>Name <StandardIcon name="sortUp" size={16} /></th>
-                    <th>Contact</th>
                     <th>Tags / Roles</th>
                     <th>Status</th>
                     <th aria-label="Actions" />
@@ -386,6 +392,7 @@ export default function VolunteersPage() {
                         tagById={tagById}
                         statusLabel={statusLabel}
                         busy={busy}
+                        onView={() => setViewingVolunteer(volunteer)}
                         onEdit={() => setEditingVolunteer(volunteer)}
                         onArchive={() => void saveInactive(volunteer)}
                         onDelete={() => setDeleteTarget(volunteer)}
@@ -409,6 +416,7 @@ export default function VolunteersPage() {
                     tagById={tagById}
                     statusLabel={statusLabel}
                     busy={busy}
+                    onView={() => setViewingVolunteer(volunteer)}
                     onEdit={() => setEditingVolunteer(volunteer)}
                     onArchive={() => void saveInactive(volunteer)}
                     onDelete={() => setDeleteTarget(volunteer)}
@@ -495,6 +503,27 @@ export default function VolunteersPage() {
         )}
       </section>
 
+      {viewingVolunteer && (
+        <ViewPersonPanel
+          churchId={church?.id ?? ''}
+          volunteer={viewingVolunteer}
+          birthday={viewingVolunteer.birthday ?? personById.get(viewingVolunteer.id)?.birthday ?? null}
+          statusLabel={(() => {
+            const statusId = viewingVolunteer.status_id ?? personById.get(viewingVolunteer.id)?.status_id ?? null
+            return statusId ? statusById.get(statusId)?.name : undefined
+          })()}
+          tagIds={tagIdsByVolunteer.get(viewingVolunteer.id) ?? []}
+          tagById={tagById}
+          isAdmin={isAdmin}
+          onClose={() => setViewingVolunteer(null)}
+          onEdit={() => {
+            const target = viewingVolunteer
+            setViewingVolunteer(null)
+            setEditingVolunteer(target)
+          }}
+        />
+      )}
+
       {editingVolunteer !== undefined && (
         <PersonEditor
           churchId={church?.id ?? ''}
@@ -502,6 +531,7 @@ export default function VolunteersPage() {
           tags={workspace.tags}
           statuses={statuses}
           initialStatusId={editingVolunteer ? (editingVolunteer.status_id ?? personById.get(editingVolunteer.id)?.status_id ?? null) : null}
+          initialBirthday={editingVolunteer ? (editingVolunteer.birthday ?? personById.get(editingVolunteer.id)?.birthday ?? '') : ''}
           tagIds={editingVolunteer ? tagIdsByVolunteer.get(editingVolunteer.id) ?? [] : []}
           volunteers={workspace.volunteers}
           isAdmin={isAdmin}
@@ -511,6 +541,7 @@ export default function VolunteersPage() {
           onCreateTag={addTagFromEditor}
         />
       )}
+
       {managingStatuses && isAdmin && church && (
         <ManageStatusesPanel
           churchId={church.id}
@@ -520,6 +551,7 @@ export default function VolunteersPage() {
           onChanged={refresh}
         />
       )}
+
       {deleteTarget && (
         <DeletePersonPanel
           volunteer={deleteTarget}
@@ -542,6 +574,7 @@ function PersonTableRow({
   tagById,
   statusLabel,
   busy,
+  onView,
   onEdit,
   onArchive,
   onDelete,
@@ -552,6 +585,7 @@ function PersonTableRow({
   tagById: Map<string, ChurchTag>
   statusLabel?: string
   busy: boolean
+  onView: () => void
   onEdit: () => void
   onArchive: () => void
   onDelete: () => void
@@ -560,11 +594,11 @@ function PersonTableRow({
   return (
     <tr>
       <td className="volunteer-name-cell">{volunteer.name}</td>
-      <td>{volunteer.contact || '—'}</td>
       <td><PersonTagChips tagIds={tagIds} tagById={tagById} onRemoveTag={onRemoveTag} disabled={busy} /></td>
       <td><StatusChip active={volunteer.active} statusLabel={statusLabel} /></td>
       <td>
         <div className="row-actions">
+          <button type="button" onClick={onView}>View</button>
           <button type="button" onClick={onEdit}>Edit</button>
           {volunteer.active && <button type="button" onClick={onArchive}>Archive</button>}
           <button type="button" className="row-delete" onClick={onDelete}>Delete</button>
@@ -580,6 +614,7 @@ function PersonCard({
   tagById,
   statusLabel,
   busy,
+  onView,
   onEdit,
   onArchive,
   onDelete,
@@ -590,6 +625,7 @@ function PersonCard({
   tagById: Map<string, ChurchTag>
   statusLabel?: string
   busy: boolean
+  onView: () => void
   onEdit: () => void
   onArchive: () => void
   onDelete: () => void
@@ -600,12 +636,12 @@ function PersonCard({
       <div className="volunteer-card-heading">
         <div>
           <h3>{volunteer.name}</h3>
-          <p>{volunteer.contact || 'No contact provided'}</p>
         </div>
         <StatusChip active={volunteer.active} statusLabel={statusLabel} />
       </div>
       <PersonTagChips tagIds={tagIds} tagById={tagById} onRemoveTag={onRemoveTag} disabled={busy} />
       <div className="volunteer-card-actions">
+        <button type="button" onClick={onView}>View</button>
         <button type="button" onClick={onEdit}>Edit</button>
         {volunteer.active && <button type="button" onClick={onArchive}>Archive</button>}
         <button type="button" className="row-delete" onClick={onDelete}>Delete</button>
@@ -665,12 +701,116 @@ function StatusChip({ active, statusLabel }: { active: boolean; statusLabel?: st
   return <span className={`volunteer-status ${active ? 'volunteer-active' : 'volunteer-inactive'}`}><span />{text}</span>
 }
 
+function ViewPersonPanel({
+  churchId,
+  volunteer,
+  birthday,
+  statusLabel,
+  tagIds,
+  tagById,
+  isAdmin,
+  onClose,
+  onEdit,
+}: {
+  churchId: string
+  volunteer: Volunteer
+  birthday: string | null
+  statusLabel?: string
+  tagIds: string[]
+  tagById: Map<string, ChurchTag>
+  isAdmin: boolean
+  onClose: () => void
+  onEdit: () => void
+}) {
+  const dialogRef = useDialogAccessibility<HTMLElement>(onClose)
+  const [pastoralNotes, setPastoralNotes] = useState<PersonPastoralNote[]>([])
+  const [pastoralLoading, setPastoralLoading] = useState(false)
+
+  useEffect(() => {
+    if (!isAdmin || !churchId) {
+      setPastoralNotes([])
+      return
+    }
+    let cancelled = false
+    setPastoralLoading(true)
+    loadPersonPastoralNotes(churchId, volunteer.id)
+      .then((rows) => { if (!cancelled) setPastoralNotes(rows) })
+      .catch(() => { if (!cancelled) setPastoralNotes([]) })
+      .finally(() => { if (!cancelled) setPastoralLoading(false) })
+    return () => { cancelled = true }
+  }, [isAdmin, churchId, volunteer.id])
+
+  return (
+    <div
+      className="volunteer-modal-backdrop"
+      role="presentation"
+      onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}
+    >
+      <aside ref={dialogRef} tabIndex={-1} className="volunteer-editor" role="dialog" aria-modal="true" aria-labelledby="view-person-title">
+        <div className="editor-top">
+          <div>
+            <p className="eyebrow">PERSON DETAILS</p>
+            <h2 id="view-person-title">{volunteer.name}</h2>
+          </div>
+          <button type="button" className="close-editor" aria-label="Close" onClick={onClose}><StandardIcon name="close" /></button>
+        </div>
+        <div className="volunteer-form">
+          <div>
+            <label>Status</label>
+            <div style={{ marginTop: 4 }}><StatusChip active={volunteer.active} statusLabel={statusLabel} /></div>
+          </div>
+          <div>
+            <label>Birthday</label>
+            <p>{birthday ? new Date(`${birthday}T00:00:00`).toLocaleDateString() : '—'}</p>
+          </div>
+          <div>
+            <label>Contact</label>
+            <p>{volunteer.contact || '—'}</p>
+          </div>
+          <div>
+            <label>Tags / Roles</label>
+            <div style={{ marginTop: 6 }}><PersonTagChips tagIds={tagIds} tagById={tagById} /></div>
+          </div>
+          <div>
+            <label>Notes</label>
+            <p>{volunteer.notes || '—'}</p>
+          </div>
+          {isAdmin && (
+            <div className="pastoral-notes-section">
+              <div className="form-tag-heading"><label>Pastoral notes (Admin only)</label><span>{pastoralNotes.length}</span></div>
+              {pastoralLoading ? (
+                <p className="form-no-tags">Loading pastoral notes…</p>
+              ) : pastoralNotes.length === 0 ? (
+                <p className="form-no-tags">No pastoral notes recorded.</p>
+              ) : (
+                <ul className="pastoral-notes-list">
+                  {pastoralNotes.map((note) => (
+                    <li key={note.id}>
+                      <p>{note.body}</p>
+                      <small>{new Date(note.created_at).toLocaleDateString()}</small>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+          <div className="editor-footer">
+            <button type="button" className="primary-button" onClick={onEdit}>Edit</button>
+            <button type="button" className="cancel-button" onClick={onClose}>Close</button>
+          </div>
+        </div>
+      </aside>
+    </div>
+  )
+}
+
 function PersonEditor({
   churchId,
   volunteer,
   tags,
   statuses,
   initialStatusId,
+  initialBirthday,
   tagIds,
   volunteers,
   isAdmin,
@@ -684,6 +824,7 @@ function PersonEditor({
   tags: ChurchTag[]
   statuses: PeopleStatus[]
   initialStatusId: string | null
+  initialBirthday: string
   tagIds: string[]
   volunteers: Volunteer[]
   isAdmin: boolean
@@ -696,6 +837,7 @@ function PersonEditor({
 
   const [name, setName] = useState(volunteer?.name ?? '')
   const [contact, setContact] = useState(volunteer?.contact ?? '')
+  const [birthday, setBirthday] = useState(initialBirthday)
   const [notes, setNotes] = useState(volunteer?.notes ?? '')
   const [active, setActive] = useState(volunteer?.active ?? true)
   const [statusId, setStatusId] = useState<string>(initialStatusId ?? '')
@@ -734,6 +876,7 @@ function PersonEditor({
     await onSave({
       name: formatName(name),
       contact,
+      birthday,
       notes,
       active,
       status_id: statusId || null,
@@ -785,6 +928,8 @@ function PersonEditor({
           <label htmlFor="volunteer-name">Name <span>*</span></label>
           <input id="volunteer-name" autoComplete="off" value={name} onChange={(event) => setName(event.target.value)} onBlur={(event) => setName(formatName(event.target.value))} maxLength={120} required autoFocus />
           {duplicate && <p className="inline-field-error" role="status">{duplicateNameMessage('volunteer', name)}</p>}
+          <label htmlFor="volunteer-birthday">Birthday</label>
+          <input id="volunteer-birthday" type="date" value={birthday} onChange={(event) => setBirthday(event.target.value)} />
           <label htmlFor="volunteer-contact">Contact</label>
           <input id="volunteer-contact" autoComplete="off" value={contact} onChange={(event) => setContact(event.target.value)} maxLength={180} placeholder="Phone or email" />
           <label htmlFor="volunteer-status">Status</label>
@@ -949,7 +1094,7 @@ function ManageStatusesPanel({
         <div className="editor-top">
           <div>
             <p className="eyebrow">CUSTOMIZABLE STATUSES</p>
-            <h2 id="manage-statuses-title">Manage Status</h2>
+            <h2 id="manage-statuses-title">Manage status</h2>
           </div>
           <button type="button" className="close-editor" aria-label="Close" onClick={onClose} disabled={saving || busy}>
             <StandardIcon name="close" />
@@ -975,7 +1120,7 @@ function ManageStatusesPanel({
         </form>
         {duplicateNew && <p className="inline-field-error" role="status">A status with that name already exists.</p>}
 
-        <div className="form-tag-list">
+        <div className="manage-status-list">
           {statuses.length === 0 ? (
             <p className="form-no-tags">No statuses yet. Add your first status above.</p>
           ) : (
@@ -1090,7 +1235,7 @@ function isDuplicateInFile(row: PersonImportRow, preview: CsvPreview, volunteers
 }
 
 function downloadCsvTemplate() {
-  downloadFile('sundayed-people-template.csv', 'name,contact,notes,tags,status\r\n')
+  downloadFile('sundayed-people-template.csv', 'name,contact,birthday,notes,tags,status\r\n')
 }
 
 function exportPeople(
@@ -1107,6 +1252,7 @@ function exportPeople(
     return {
       name: volunteer.name,
       contact: volunteer.contact ?? '',
+      birthday: volunteer.birthday ?? person?.birthday ?? '',
       notes: volunteer.notes ?? '',
       active: volunteer.active,
       volunteer: volunteerPersonIds.has(volunteer.id),
@@ -1118,7 +1264,7 @@ function exportPeople(
     }
   })
   const csv = Papa.unparse({
-    fields: ['name', 'contact', 'notes', 'active', 'volunteer', 'status', 'tags'],
+    fields: ['name', 'contact', 'birthday', 'notes', 'active', 'volunteer', 'status', 'tags'],
     data: rows,
   })
   downloadFile('sundayed-people.csv', csv)
