@@ -2,14 +2,17 @@ import { useCallback, useEffect, useMemo, useState, type ChangeEvent, type FormE
 import Papa from 'papaparse'
 import { Link } from 'react-router-dom'
 import {
+  createPeopleStatus,
   createTag,
   createVolunteer,
+  deletePeopleStatus,
   deleteVolunteer,
   importVolunteerRows,
   loadPeople,
   loadPeopleStatuses,
   loadPersonPastoralNotes,
   loadVolunteerWorkspace,
+  renamePeopleStatus,
   updateVolunteer,
 } from '../lib/api'
 import { errorMessage, useAuth } from '../lib/AuthContext'
@@ -52,6 +55,7 @@ export default function VolunteersPage() {
   const [tagFilter, setTagFilter] = useState('')
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
   const [editingVolunteer, setEditingVolunteer] = useState<Volunteer | null | undefined>(undefined)
+  const [managingStatuses, setManagingStatuses] = useState(false)
   const [deleteTarget, setDeleteTarget] = useState<Volunteer | null>(null)
   const [csvFileName, setCsvFileName] = useState('')
   const [csvPreview, setCsvPreview] = useState<CsvPreview | null>(null)
@@ -342,6 +346,16 @@ export default function VolunteersPage() {
               {workspace.tags.map((tag) => <option key={tag.id} value={tag.id}>{tag.name}</option>)}
             </select>
           </label>
+          {isAdmin && (
+            <button
+              className="secondary-button"
+              type="button"
+              onClick={() => setManagingStatuses(true)}
+              disabled={busy}
+            >
+              Manage statuses
+            </button>
+          )}
         </div>
 
         {loading && workspace.volunteers.length === 0 ? (
@@ -504,6 +518,15 @@ export default function VolunteersPage() {
           onClose={() => setEditingVolunteer(undefined)}
           onSave={saveVolunteer}
           onCreateTag={addTagFromEditor}
+        />
+      )}
+      {managingStatuses && isAdmin && church && (
+        <ManageStatusesPanel
+          churchId={church.id}
+          statuses={statuses}
+          busy={busy}
+          onClose={() => setManagingStatuses(false)}
+          onChanged={refresh}
         />
       )}
       {deleteTarget && (
@@ -840,6 +863,163 @@ function PersonEditor({
           </div>
         </form>
       </aside>
+    </div>
+  )
+}
+
+function ManageStatusesPanel({
+  churchId,
+  statuses,
+  busy,
+  onClose,
+  onChanged,
+}: {
+  churchId: string
+  statuses: PeopleStatus[]
+  busy: boolean
+  onClose: () => void
+  onChanged: () => Promise<void>
+}) {
+  const dialogRef = useDialogAccessibility<HTMLElement>(onClose)
+  const [newName, setNewName] = useState('')
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [editingName, setEditingName] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [panelError, setPanelError] = useState('')
+
+  const duplicateNew = hasDuplicateName(newName, statuses)
+  const duplicateEdit = editingId ? hasDuplicateName(editingName, statuses, editingId) : false
+
+  async function handleAdd(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const clean = formatName(newName)
+    if (!clean || duplicateNew) return
+    setSaving(true)
+    setPanelError('')
+    try {
+      const nextOrder = statuses.reduce((max, item) => Math.max(max, item.sort_order), 0) + 10
+      await createPeopleStatus(churchId, clean, nextOrder)
+      setNewName('')
+      await onChanged()
+    } catch (err) {
+      setPanelError(errorMessage(err))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function handleRename(status: PeopleStatus) {
+    const clean = formatName(editingName)
+    if (!clean || duplicateEdit) return
+    setSaving(true)
+    setPanelError('')
+    try {
+      await renamePeopleStatus(churchId, status.id, clean)
+      setEditingId(null)
+      setEditingName('')
+      await onChanged()
+    } catch (err) {
+      setPanelError(errorMessage(err))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function handleDelete(status: PeopleStatus) {
+    setSaving(true)
+    setPanelError('')
+    try {
+      await deletePeopleStatus(churchId, status.id)
+      if (editingId === status.id) setEditingId(null)
+      await onChanged()
+    } catch (err) {
+      setPanelError(errorMessage(err))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <div
+      className="volunteer-modal-backdrop"
+      role="presentation"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget && !saving && !busy) onClose()
+      }}
+    >
+      <section
+        ref={dialogRef}
+        tabIndex={-1}
+        className="delete-volunteer-panel"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="manage-statuses-title"
+      >
+        <div className="editor-top">
+          <div>
+            <p className="eyebrow">CUSTOMIZABLE STATUSES</p>
+            <h2 id="manage-statuses-title">Manage statuses</h2>
+          </div>
+          <button type="button" className="close-editor" aria-label="Close" onClick={onClose} disabled={saving || busy}>
+            <StandardIcon name="close" />
+          </button>
+        </div>
+        <p>Add, rename, or remove statuses for your directory. Deleting a status keeps all people records and sets them to Unspecified.</p>
+        {panelError && <p className="message error" role="alert">{panelError}</p>}
+
+        <form className="shortcut-tag-form" onSubmit={(event) => void handleAdd(event)}>
+          <input
+            autoComplete="off"
+            aria-label="New status name"
+            value={newName}
+            onChange={(event) => setNewName(event.target.value)}
+            onBlur={(event) => setNewName(formatName(event.target.value))}
+            placeholder="e.g. Member, Visitor, Regular…"
+            maxLength={60}
+            autoFocus
+          />
+          <button type="submit" disabled={saving || busy || !newName.trim() || duplicateNew}>
+            {saving ? 'Adding…' : 'Add status'}
+          </button>
+        </form>
+        {duplicateNew && <p className="inline-field-error" role="status">A status with that name already exists.</p>}
+
+        <div className="form-tag-list">
+          {statuses.length === 0 ? (
+            <p className="form-no-tags">No statuses yet. Add your first status above.</p>
+          ) : (
+            statuses.map((status) => (
+              <div key={status.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
+                {editingId === status.id ? (
+                  <>
+                    <input
+                      autoComplete="off"
+                      value={editingName}
+                      onChange={(event) => setEditingName(event.target.value)}
+                      onBlur={(event) => setEditingName(formatName(event.target.value))}
+                      maxLength={60}
+                      autoFocus
+                    />
+                    <div className="row-actions">
+                      <button type="button" onClick={() => void handleRename(status)} disabled={saving || !editingName.trim() || duplicateEdit}>Save</button>
+                      <button type="button" onClick={() => setEditingId(null)} disabled={saving}>Cancel</button>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <span>{status.name}</span>
+                    <div className="row-actions">
+                      <button type="button" onClick={() => { setEditingId(status.id); setEditingName(status.name) }} disabled={saving || busy}>Rename</button>
+                      <button type="button" className="row-delete" onClick={() => void handleDelete(status)} disabled={saving || busy}>Delete</button>
+                    </div>
+                  </>
+                )}
+              </div>
+            ))
+          )}
+        </div>
+        {duplicateEdit && <p className="inline-field-error" role="status">A status with that name already exists.</p>}
+      </section>
     </div>
   )
 }
