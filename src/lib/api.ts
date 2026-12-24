@@ -136,6 +136,7 @@ export function userFromSession(session: Session | null): User | null {
 
 const structureSelect = 'id, church_id, parent_id, name, tag_id, sort_order, section_id, level_label'
 const tagSelect = 'id, church_id, name'
+const personCoreSelect = 'id, church_id, name, contact, notes, active, status_id'
 
 function filterSchedulableNodes<T extends { section_id?: string | null }>(nodes: T[], sections: StructureSection[]): T[] {
   const schedulingSectionIds = new Set(
@@ -544,7 +545,7 @@ async function loadAllVolunteers(churchId: string) {
   const rows: Volunteer[] = []
   for (let offset = 0; ; offset += 1000) {
     const { data, error } = await client().from('people')
-      .select('id, church_id, name, contact, notes, active')
+      .select(personCoreSelect)
       .eq('church_id', churchId)
       .order('name')
       .order('id')
@@ -603,7 +604,7 @@ async function syncVolunteerTags(churchId: string, volunteerId: string, oldTagId
 
 export async function createVolunteer(churchId: string, input: VolunteerInput): Promise<Volunteer> {
   const name = formatName(input.name)
-  if (!name) throw new Error('Volunteer name is required.')
+  if (!name) throw new Error('Name is required.')
   try {
     const { data, error } = await client().from('people').insert({
       church_id: churchId,
@@ -611,10 +612,15 @@ export async function createVolunteer(churchId: string, input: VolunteerInput): 
       contact: input.contact.trim() || null,
       notes: input.notes.trim() || null,
       active: input.active,
-    }).select('id, church_id, name, contact, notes, active').single()
+      status_id: input.status_id ?? null,
+    }).select(personCoreSelect).single()
     if (error) throw error
     const volunteer = data as Volunteer
-    await logStructureActivity(churchId, 'create', 'volunteer', volunteer.id, { name: volunteer.name, active: volunteer.active })
+    await logStructureActivity(churchId, 'create', 'volunteer', volunteer.id, {
+      name: volunteer.name,
+      active: volunteer.active,
+      status_id: volunteer.status_id ?? null,
+    })
     await syncVolunteerTags(churchId, volunteer.id, [], input.tagIds)
     return volunteer
   } catch (error) {
@@ -624,14 +630,16 @@ export async function createVolunteer(churchId: string, input: VolunteerInput): 
 
 export async function updateVolunteer(churchId: string, volunteer: Volunteer, input: VolunteerInput, oldTagIds: string[]): Promise<Volunteer> {
   const name = formatName(input.name)
-  if (!name) throw new Error('Volunteer name is required.')
+  if (!name) throw new Error('Name is required.')
+  const nextStatusId = input.status_id === undefined ? (volunteer.status_id ?? null) : input.status_id
   try {
     const { data, error } = await client().from('people').update({
       name,
       contact: input.contact.trim() || null,
       notes: input.notes.trim() || null,
       active: input.active,
-    }).eq('church_id', churchId).eq('id', volunteer.id).select('id, church_id, name, contact, notes, active').single()
+      status_id: nextStatusId,
+    }).eq('church_id', churchId).eq('id', volunteer.id).select(personCoreSelect).single()
     if (error) throw error
     const updated = data as Volunteer
     await logStructureActivity(churchId, 'edit', 'volunteer', volunteer.id, {
@@ -639,6 +647,8 @@ export async function updateVolunteer(churchId: string, volunteer: Volunteer, in
       name_to: updated.name,
       active_from: volunteer.active,
       active_to: updated.active,
+      status_from: volunteer.status_id ?? null,
+      status_to: updated.status_id ?? null,
     })
     await syncVolunteerTags(churchId, volunteer.id, oldTagIds, input.tagIds)
     return updated
@@ -659,7 +669,12 @@ export async function deleteVolunteer(churchId: string, volunteer: Volunteer, ta
 }
 
 export async function importVolunteerRows(churchId: string, rows: VolunteerImportRow[], createMissingTags: boolean): Promise<VolunteerImportSummary> {
-  const existing = await loadVolunteerWorkspace(churchId)
+  const [existing, statuses] = await Promise.all([
+    loadVolunteerWorkspace(churchId),
+    loadPeopleStatuses(churchId).catch(() => [] as PeopleStatus[]),
+  ])
+  const statusIdBySlug = new Map(statuses.map((status) => [nameKey(status.slug), status.id]))
+  const statusIdByName = new Map(statuses.map((status) => [nameKey(status.name), status.id]))
   const knownTags = new Map(existing.tags.map((tag) => [nameKey(tag.name), tag]))
   const seenNames = new Set(existing.volunteers.map((volunteer) => nameKey(volunteer.name)))
   const validRows: VolunteerImportRow[] = []
@@ -696,13 +711,18 @@ export async function importVolunteerRows(churchId: string, rows: VolunteerImpor
   let created = 0
   for (let offset = 0; offset < validRows.length; offset += 100) {
     const batch = validRows.slice(offset, offset + 100)
-    const { data, error } = await client().from('people').insert(batch.map((row) => ({
-      church_id: churchId,
-      name: row.name,
-      contact: row.contact.trim() || null,
-      notes: row.notes.trim() || null,
-      active: true,
-    }))).select('id, church_id, name, contact, notes, active')
+    const { data, error } = await client().from('people').insert(batch.map((row) => {
+      const rawStatus = row.statusSlug ? nameKey(row.statusSlug) : ''
+      const statusId = rawStatus ? (statusIdBySlug.get(rawStatus) ?? statusIdByName.get(rawStatus) ?? null) : null
+      return {
+        church_id: churchId,
+        name: row.name,
+        contact: row.contact.trim() || null,
+        notes: row.notes.trim() || null,
+        active: true,
+        status_id: statusId,
+      }
+    })).select(personCoreSelect)
     if (error) {
       const details = `${(error as { message?: string; details?: string }).message ?? ''} ${(error as { details?: string }).details ?? ''}`.toLocaleLowerCase()
       const collision = batch.find((row) => details.includes(nameKey(row.name))) ?? batch[0]
@@ -785,7 +805,7 @@ export async function loadScheduleRange(churchId: string, fromDate: string, toDa
 export async function loadSlotAssignmentWorkspace(churchId: string, eventId: string, membershipId: string | null): Promise<SlotAssignmentWorkspace> {
   const [assignments, volunteers, volunteerTags, ministries, nodes, tags, sections] = await Promise.all([
     loadPages<EventAssignmentRow>((from, to) => client().from('assignments').select('id, event_id, slot_id, volunteer_id, custom_name').eq('event_id', eventId).order('slot_id').order('volunteer_id').range(from, to)),
-    loadPages<Volunteer>((from, to) => client().from('people').select('id, church_id, name, contact, notes, active').eq('church_id', churchId).order('name').order('id').range(from, to)),
+    loadPages<Volunteer>((from, to) => client().from('people').select(personCoreSelect).eq('church_id', churchId).order('name').order('id').range(from, to)),
     loadPages<VolunteerTag>((from, to) => client().from('volunteer_tags').select('volunteer_id, tag_id, church_id').eq('church_id', churchId).order('volunteer_id').order('tag_id').range(from, to)),
     membershipId ? loadPages<MembershipMinistry>((from, to) => client().from('membership_ministries').select('membership_id, node_id, church_id').eq('church_id', churchId).eq('membership_id', membershipId).order('node_id').range(from, to)) : Promise.resolve([]),
     loadPages<MinistryNode>((from, to) => client().from('ministry_nodes').select(structureSelect).eq('church_id', churchId).order('id').range(from, to)),
@@ -1119,7 +1139,7 @@ async function loadPages<T>(fetchPage: (from: number, to: number) => PromiseLike
 
 export async function loadBackupData(churchId: string): Promise<BackupData> {
   const [volunteers, volunteerTags, tags, nodes, events, slots, assignments, members, membershipMinistries] = await Promise.all([
-    loadPages<Volunteer>((from, to) => client().from('people').select('id, church_id, name, contact, notes, active').eq('church_id', churchId).order('id').range(from, to)),
+    loadPages<Volunteer>((from, to) => client().from('people').select(personCoreSelect).eq('church_id', churchId).order('id').range(from, to)),
     loadPages<VolunteerTag>((from, to) => client().from('volunteer_tags').select('volunteer_id, tag_id, church_id').eq('church_id', churchId).order('volunteer_id').order('tag_id').range(from, to)),
     loadPages<ChurchTag>((from, to) => client().from('tags').select(tagSelect).eq('church_id', churchId).order('name').order('id').range(from, to)),
     loadPages<MinistryNode>((from, to) => client().from('ministry_nodes').select(structureSelect).eq('church_id', churchId).order('sort_order').order('id').range(from, to)),
