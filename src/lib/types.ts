@@ -87,6 +87,7 @@ export type Volunteer = {
   church_id: string
   name: string
   contact: string | null
+  birthday?: string | null
   notes: string | null
   active: boolean
   status_id?: string | null
@@ -107,6 +108,7 @@ export type VolunteerWorkspace = {
 export type VolunteerInput = {
   name: string
   contact: string
+  birthday?: string
   notes: string
   active: boolean
   status_id?: string | null
