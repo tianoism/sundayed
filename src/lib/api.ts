@@ -1283,6 +1283,59 @@ export async function loadPeopleStatuses(churchId: string): Promise<PeopleStatus
   return (data ?? []) as PeopleStatus[]
 }
 
+export async function createPeopleStatus(
+  churchId: string,
+  name: string,
+  sortOrder = 100
+): Promise<PeopleStatus> {
+  const cleanName = formatName(name)
+  if (!cleanName) throw new Error('Status name is required.')
+  const slug = cleanName.toLocaleLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'status'
+  const { data, error } = await client()
+    .from('people_statuses')
+    .insert({
+      church_id: churchId,
+      name: cleanName,
+      slug,
+      sort_order: sortOrder,
+      is_system: false,
+    })
+    .select('id, church_id, name, slug, sort_order, is_system')
+    .single()
+  if (error) throw error
+  return data as PeopleStatus
+}
+
+export async function renamePeopleStatus(
+  churchId: string,
+  statusId: string,
+  name: string
+): Promise<PeopleStatus> {
+  const cleanName = formatName(name)
+  if (!cleanName) throw new Error('Status name is required.')
+  const { data, error } = await client()
+    .from('people_statuses')
+    .update({ name: cleanName })
+    .eq('church_id', churchId)
+    .eq('id', statusId)
+    .select('id, church_id, name, slug, sort_order, is_system')
+    .single()
+  if (error) throw error
+  return data as PeopleStatus
+}
+
+export async function deletePeopleStatus(
+  churchId: string,
+  statusId: string
+): Promise<void> {
+  const { error } = await client()
+    .from('people_statuses')
+    .delete()
+    .eq('church_id', churchId)
+    .eq('id', statusId)
+  if (error) throw error
+}
+
 export async function loadHouseholds(churchId: string): Promise<Household[]> {
   const { data, error } = await client()
     .from('households')
