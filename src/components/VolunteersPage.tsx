@@ -116,12 +116,13 @@ export default function VolunteersPage() {
     const query = search.trim().toLocaleLowerCase()
     return sortedVolunteers.filter((volunteer) => {
       const person = personById.get(volunteer.id)
+      const statusId = volunteer.status_id ?? person?.status_id ?? null
       if (statusFilter === 'active' && !volunteer.active) return false
       if (statusFilter === 'inactive' && volunteer.active) return false
       if (statusFilter === 'volunteers' && !volunteerPersonIds.has(volunteer.id)) return false
       if (statusFilter.startsWith('status:')) {
         const targetStatusId = statusFilter.slice('status:'.length)
-        if (person?.status_id !== targetStatusId) return false
+        if (statusId !== targetStatusId) return false
       }
       if (query) {
         const haystack = `${volunteer.name} ${volunteer.contact ?? ''}`.toLocaleLowerCase()
@@ -180,11 +181,13 @@ export default function VolunteersPage() {
 
   async function saveInactive(volunteer: Volunteer) {
     if (!church) return
+    const person = personById.get(volunteer.id)
     const input: VolunteerInput = {
       name: volunteer.name,
       contact: volunteer.contact ?? '',
       notes: volunteer.notes ?? '',
       active: false,
+      status_id: volunteer.status_id ?? person?.status_id ?? null,
       tagIds: tagIdsByVolunteer.get(volunteer.id) ?? [],
     }
     const success = await withAction(async () => { await updateVolunteer(church.id, volunteer, input, input.tagIds) })
@@ -197,8 +200,9 @@ export default function VolunteersPage() {
     if (success) setDeleteTarget(null)
   }
 
-async function removeTagFromVolunteer(volunteer: Volunteer, tagId: string) {
+  async function removeTagFromVolunteer(volunteer: Volunteer, tagId: string) {
     if (!church) return
+    const person = personById.get(volunteer.id)
     const currentTagIds = tagIdsByVolunteer.get(volunteer.id) ?? []
     const nextTagIds = currentTagIds.filter((id) => id !== tagId)
     const input: VolunteerInput = {
@@ -206,13 +210,14 @@ async function removeTagFromVolunteer(volunteer: Volunteer, tagId: string) {
       contact: volunteer.contact ?? '',
       notes: volunteer.notes ?? '',
       active: volunteer.active,
+      status_id: volunteer.status_id ?? person?.status_id ?? null,
       tagIds: nextTagIds,
     }
     await withAction(async () => {
       await updateVolunteer(church.id, volunteer, input, currentTagIds)
     })
   }
-  
+
   async function handleCsvFile(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0]
     event.target.value = ''
@@ -366,7 +371,8 @@ async function removeTagFromVolunteer(volunteer: Volunteer, tagId: string) {
                 <tbody>
                   {filteredVolunteers.map((volunteer) => {
                     const person = personById.get(volunteer.id)
-                    const statusLabel = person?.status_id ? statusById.get(person.status_id)?.name : undefined
+                    const statusId = volunteer.status_id ?? person?.status_id ?? null
+                    const statusLabel = statusId ? statusById.get(statusId)?.name : undefined
                     return (
                       <PersonTableRow
                         key={volunteer.id}
@@ -388,9 +394,10 @@ async function removeTagFromVolunteer(volunteer: Volunteer, tagId: string) {
             <div className="volunteer-cards">
               {filteredVolunteers.map((volunteer) => {
                 const person = personById.get(volunteer.id)
-                const statusLabel = person?.status_id ? statusById.get(person.status_id)?.name : undefined
+                const statusId = volunteer.status_id ?? person?.status_id ?? null
+                const statusLabel = statusId ? statusById.get(statusId)?.name : undefined
                 return (
-                 <PersonCard
+                  <PersonCard
                     key={volunteer.id}
                     volunteer={volunteer}
                     tagIds={tagIdsByVolunteer.get(volunteer.id) ?? []}
@@ -488,6 +495,8 @@ async function removeTagFromVolunteer(volunteer: Volunteer, tagId: string) {
           churchId={church?.id ?? ''}
           volunteer={editingVolunteer}
           tags={workspace.tags}
+          statuses={statuses}
+          initialStatusId={editingVolunteer ? (editingVolunteer.status_id ?? personById.get(editingVolunteer.id)?.status_id ?? null) : null}
           tagIds={editingVolunteer ? tagIdsByVolunteer.get(editingVolunteer.id) ?? [] : []}
           volunteers={workspace.volunteers}
           isAdmin={isAdmin}
@@ -646,6 +655,8 @@ function PersonEditor({
   churchId,
   volunteer,
   tags,
+  statuses,
+  initialStatusId,
   tagIds,
   volunteers,
   isAdmin,
@@ -657,6 +668,8 @@ function PersonEditor({
   churchId: string
   volunteer: Volunteer | null
   tags: ChurchTag[]
+  statuses: PeopleStatus[]
+  initialStatusId: string | null
   tagIds: string[]
   volunteers: Volunteer[]
   isAdmin: boolean
@@ -666,11 +679,12 @@ function PersonEditor({
   onCreateTag: (name: string) => Promise<ChurchTag>
 }) {
   const dialogRef = useDialogAccessibility<HTMLElement>(onClose)
-  
+
   const [name, setName] = useState(volunteer?.name ?? '')
   const [contact, setContact] = useState(volunteer?.contact ?? '')
   const [notes, setNotes] = useState(volunteer?.notes ?? '')
   const [active, setActive] = useState(volunteer?.active ?? true)
+  const [statusId, setStatusId] = useState<string>(initialStatusId ?? '')
   const [selected, setSelected] = useState<Set<string>>(new Set(tagIds))
   const [tagSearch, setTagSearch] = useState('')
   const [newTagName, setNewTagName] = useState('')
@@ -703,7 +717,14 @@ function PersonEditor({
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    await onSave({ name: formatName(name), contact, notes, active, tagIds: [...selected] })
+    await onSave({
+      name: formatName(name),
+      contact,
+      notes,
+      active,
+      status_id: statusId || null,
+      tagIds: [...selected],
+    })
   }
 
   async function addTag() {
@@ -752,6 +773,13 @@ function PersonEditor({
           {duplicate && <p className="inline-field-error" role="status">{duplicateNameMessage('volunteer', name)}</p>}
           <label htmlFor="volunteer-contact">Contact</label>
           <input id="volunteer-contact" autoComplete="off" value={contact} onChange={(event) => setContact(event.target.value)} maxLength={180} placeholder="Phone or email" />
+          <label htmlFor="volunteer-status">Status</label>
+          <select id="volunteer-status" value={statusId} onChange={(event) => setStatusId(event.target.value)}>
+            <option value="">Unspecified</option>
+            {statuses.map((status) => (
+              <option key={status.id} value={status.id}>{status.name}</option>
+            ))}
+          </select>
           <label htmlFor="volunteer-notes">Notes</label>
           <textarea id="volunteer-notes" autoComplete="off" value={notes} onChange={(event) => setNotes(event.target.value)} rows={3} maxLength={2000} />
           <label className="active-toggle">
@@ -904,13 +932,14 @@ function exportPeople(
 ) {
   const rows = volunteers.map((volunteer) => {
     const person = personById.get(volunteer.id)
+    const statusId = volunteer.status_id ?? person?.status_id ?? null
     return {
       name: volunteer.name,
       contact: volunteer.contact ?? '',
       notes: volunteer.notes ?? '',
       active: volunteer.active,
       volunteer: volunteerPersonIds.has(volunteer.id),
-      status: person?.status_id ? statusById.get(person.status_id)?.name ?? '' : '',
+      status: statusId ? statusById.get(statusId)?.name ?? '' : '',
       tags: (tagIdsByVolunteer.get(volunteer.id) ?? [])
         .map((id) => tagById.get(id)?.name)
         .filter((name): name is string => Boolean(name))
