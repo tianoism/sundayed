@@ -347,8 +347,6 @@ export default function VolunteersPage() {
               {workspace.tags.map((tag) => <option key={tag.id} value={tag.id}>{tag.name}</option>)}
             </select>
           </label>
-          {isAdmin && (
-          )}
         </div>
 
         {loading && workspace.volunteers.length === 0 ? (
