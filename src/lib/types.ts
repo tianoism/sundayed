@@ -89,6 +89,7 @@ export type Volunteer = {
   contact: string | null
   notes: string | null
   active: boolean
+  status_id?: string | null
 }
 
 export type VolunteerTag = {
@@ -108,6 +109,7 @@ export type VolunteerInput = {
   contact: string
   notes: string
   active: boolean
+  status_id?: string | null
   tagIds: string[]
 }
 
@@ -117,6 +119,7 @@ export type VolunteerImportRow = {
   contact: string
   notes: string
   tagNames: string[]
+  statusSlug?: string
 }
 
 export type VolunteerImportSummary = {
