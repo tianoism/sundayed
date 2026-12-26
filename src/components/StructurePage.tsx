@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import {
   createExampleStructure,
   createMinistryNode,
-  createStructureSection,
+  createStructureSectionWithCopy,
   createTag,
   deleteMinistrySubtree,
   deleteTag,
@@ -122,24 +122,35 @@ export default function StructurePage() {
     })
   }, [data.nodes, sections, activeSection])
 
-  async function handleCreateSection(name: string, useForScheduling: boolean) {
+async function handleCreateSection(
+    name: string,
+    useForScheduling: boolean,
+    sourceSectionId: string | null,
+    copyMembers: boolean
+  ) {
     if (!church) return
     const cleanName = formatName(name)
     if (!cleanName || hasDuplicateName(cleanName, sections)) return
     const nextOrder = sections.reduce((max, section) => Math.max(max, section.sort_order), -1) + 1
     let createdId = ''
     const saved = await mutate(async () => {
-      const created = await createStructureSection(church.id, {
+      const created = await createStructureSectionWithCopy(church.id, {
         name: cleanName,
         use_for_scheduling: useForScheduling,
         sort_order: nextOrder,
+        source_section_id: sourceSectionId,
+        copy_members: copyMembers,
       })
       createdId = created.id
       setAddingSection(false)
     })
     if (saved && createdId) {
       setActiveSectionId(createdId)
-      announceAdded(`Added section ${cleanName}`)
+      announceAdded(
+        sourceSectionId
+          ? `Added section ${cleanName} with copied structure`
+          : `Added section ${cleanName}`
+      )
     }
   }
 
@@ -722,18 +733,28 @@ function AddSectionForm({ sections, disabled, onCancel, onSubmit }: {
   sections: StructureSection[]
   disabled: boolean
   onCancel: () => void
-  onSubmit: (name: string, useForScheduling: boolean) => Promise<void>
+  onSubmit: (
+    name: string,
+    useForScheduling: boolean,
+    sourceSectionId: string | null,
+    copyMembers: boolean
+  ) => Promise<void>
 }) {
   const [name, setName] = useState('')
   const [useForScheduling, setUseForScheduling] = useState(false)
+  const [sourceSectionId, setSourceSectionId] = useState('')
+  const [copyMembers, setCopyMembers] = useState(false)
   const duplicate = hasDuplicateName(name, sections)
+
   return (
     <form
       className="add-ministry-form"
       onSubmit={(event) => {
         event.preventDefault()
         const clean = formatName(name)
-        if (clean && !duplicate) void onSubmit(clean, useForScheduling)
+        if (clean && !duplicate) {
+          void onSubmit(clean, useForScheduling, sourceSectionId || null, Boolean(sourceSectionId && copyMembers))
+        }
       }}
     >
       <label htmlFor="new-section">Section name</label>
@@ -748,6 +769,25 @@ function AddSectionForm({ sections, disabled, onCancel, onSubmit }: {
         required
         autoFocus
       />
+      {sections.length > 0 && (
+        <>
+          <label htmlFor="copy-section-source">Copy structure from</label>
+          <select
+            id="copy-section-source"
+            value={sourceSectionId}
+            onChange={(event) => {
+              setSourceSectionId(event.target.value)
+              if (!event.target.value) setCopyMembers(false)
+            }}
+            disabled={disabled}
+          >
+            <option value="">Blank section</option>
+            {sections.map((section) => (
+              <option key={section.id} value={section.id}>{section.name}</option>
+            ))}
+          </select>
+        </>
+      )}
       <label className="active-toggle">
         <input
           type="checkbox"
@@ -757,6 +797,17 @@ function AddSectionForm({ sections, disabled, onCancel, onSubmit }: {
         <span className="toggle-track" />
         <span>Use for scheduling</span>
       </label>
+      {sourceSectionId && (
+        <label className="active-toggle">
+          <input
+            type="checkbox"
+            checked={copyMembers}
+            onChange={(event) => setCopyMembers(event.target.checked)}
+          />
+          <span className="toggle-track" />
+          <span>Also copy assigned people</span>
+        </label>
+      )}
       {duplicate && <p className="inline-field-error" role="status">{duplicateNameMessage('structure', name)}</p>}
       <button className="primary-button" type="submit" disabled={disabled || !name.trim() || duplicate}>Add section</button>
       <button className="cancel-button" type="button" onClick={onCancel} disabled={disabled}>Cancel</button>
