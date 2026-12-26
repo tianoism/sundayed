@@ -29,6 +29,7 @@ const weekDays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 export default function SchedulePage() {
   const { church, role } = useAuth()
   const isAdmin = role === 'admin'
+  const canCreateEvents = isAdmin || role === 'leader'
   const today = getTodayParts()
   const todayKey = dateKey(today)
   const [searchParams, setSearchParams] = useSearchParams()
@@ -46,7 +47,7 @@ export default function SchedulePage() {
   const [creatingDate, setCreatingDate] = useState<string | null>(null)
   const [editingEvent, setEditingEvent] = useState<ScheduleEvent | null>(null)
   const [duplicatingEvents, setDuplicatingEvents] = useState(false)
-const [schedulingSections, setSchedulingSections] = useState<StructureSection[]>([])
+  const [schedulingSections, setSchedulingSections] = useState<StructureSection[]>([])
   const [sectionsLoading, setSectionsLoading] = useState(true)
   const [sectionsError, setSectionsError] = useState('')
 
@@ -127,7 +128,7 @@ const [schedulingSections, setSchedulingSections] = useState<StructureSection[]>
     const key = dateKey(day)
     setSelectedDate(key)
     setDayListDate(null)
-    if (isAdmin && (eventsByDate.get(key)?.length ?? 0) === 0) setCreatingDate(key)
+    if (canCreateEvents && (eventsByDate.get(key)?.length ?? 0) === 0) setCreatingDate(key)
   }
 
   async function handleDelete(event: ScheduleEvent) {
@@ -166,9 +167,22 @@ const [schedulingSections, setSchedulingSections] = useState<StructureSection[]>
   return (
     <section className="schedule-page">
       <div className="schedule-heading">
-      <div><p className="eyebrow"><span className="eyebrow-dot" /> YOUR CHURCH CALENDAR</p><h1>Schedule</h1><p>See what’s coming up in your community.</p></div>        <div className="schedule-heading-actions"><Link className="secondary-button schedule-image-link" to={`/schedule/image?month=${monthKey(month.year, month.month)}`}>Schedule image</Link>{isAdmin && <><button className="secondary-button duplicate-events-button" type="button" onClick={() => setDuplicatingEvents(true)}>Duplicate</button><button className="primary-button create-event-button" type="button" onClick={() => setCreatingDate(dateKey({ ...month, day: 1 }))}>+ Create event</button></>}</div>
+        <div>
+          <p className="eyebrow"><span className="eyebrow-dot" /> YOUR CHURCH CALENDAR</p>
+          <h1>Schedule</h1>
+          <p>See what’s coming up in your community.</p>
+        </div>
+        <div className="schedule-heading-actions">
+          <Link className="secondary-button schedule-image-link" to={`/schedule/image?month=${monthKey(month.year, month.month)}`}>Schedule image</Link>
+          {isAdmin && (
+            <button className="secondary-button duplicate-events-button" type="button" onClick={() => setDuplicatingEvents(true)}>Duplicate</button>
+          )}
+          {canCreateEvents && (
+            <button className="primary-button create-event-button" type="button" onClick={() => setCreatingDate(dateKey({ ...month, day: 1 }))}>+ Create event</button>
+          )}
+        </div>
       </div>
-      {!isAdmin && <div className="readonly-note"><StandardIcon name="eye" /> Your schedule is read-only.</div>}
+      {!canCreateEvents && <div className="readonly-note"><StandardIcon name="eye" /> Your schedule is read-only.</div>}
       {error && <div className="message error schedule-error" role="alert"><span>{error}</span><button type="button" className="inline-retry" onClick={() => void refresh()} disabled={loading || busy}>Reload</button></div>}
 
       <section className="calendar-card">
@@ -199,13 +213,45 @@ const [schedulingSections, setSchedulingSections] = useState<StructureSection[]>
       </section>
 
       <section className="selected-day-events">
-        <div className="selected-day-heading"><div><p className="eyebrow">SELECTED DAY</p><h2>{selectedLabel}</h2></div>{isAdmin && <button className="secondary-button selected-add-event" type="button" onClick={() => setCreatingDate(selectedDate)}>+ Add event</button>}</div>
+        <div className="selected-day-heading">
+          <div><p className="eyebrow">SELECTED DAY</p><h2>{selectedLabel}</h2></div>
+          {canCreateEvents && <button className="secondary-button selected-add-event" type="button" onClick={() => setCreatingDate(selectedDate)}>+ Add event</button>}
+        </div>
         {selectedDayEvents.length === 0 ? <p className="selected-day-empty">No events for this day.</p> : <div className="selected-event-cards">{selectedDayEvents.map((event) => <button className="selected-event-card" key={event.id} type="button" onClick={() => setSelectedEvent(event)}><span className="selected-event-time">{event.start_time ? formatTime(event.start_time) : 'All day'}</span><span className="selected-event-main"><strong>{event.title}</strong><small>{event.event_type}</small></span><span className="selected-event-count">{filledCounts[event.id] ?? 0}/{slots.filter((slot) => slot.event_id === event.id).length} filled</span><span className="selected-event-arrow"><DirectionalIcon direction="next" size={16} /></span></button>)}</div>}
       </section>
 
-      {creatingDate && <EventForm key={`create-${creatingDate}`} mode="create" churchId={church?.id ?? ''} initialDate={creatingDate} isAdmin={isAdmin} schedulingSections={schedulingSections} sectionsLoading={sectionsLoading} sectionsError={sectionsError} onRetrySections={() => void refreshSchedulingSections()} onClose={() => setCreatingDate(null)} onSaved={refresh} />}
+      {creatingDate && canCreateEvents && (
+        <EventForm
+          key={`create-${creatingDate}`}
+          mode="create"
+          churchId={church?.id ?? ''}
+          initialDate={creatingDate}
+          canSubmit={canCreateEvents}
+          schedulingSections={schedulingSections}
+          sectionsLoading={sectionsLoading}
+          sectionsError={sectionsError}
+          onRetrySections={() => void refreshSchedulingSections()}
+          onClose={() => setCreatingDate(null)}
+          onSaved={refresh}
+        />
+      )}
       {duplicatingEvents && isAdmin && church && <DuplicateEventsDialog churchId={church.id} initialMonth={month} onClose={() => setDuplicatingEvents(false)} />}
-      {editingEvent && <EventForm key={`edit-${editingEvent.id}`} mode="edit" churchId={church?.id ?? ''} initialDate={editingEvent.event_date} event={editingEvent} isAdmin={isAdmin} schedulingSections={schedulingSections} sectionsLoading={sectionsLoading} sectionsError={sectionsError} onRetrySections={() => void refreshSchedulingSections()} onClose={() => setEditingEvent(null)} onSaved={async () => { await refresh(); setEditingEvent(null); setSelectedEvent(null) }} />}
+      {editingEvent && isAdmin && (
+        <EventForm
+          key={`edit-${editingEvent.id}`}
+          mode="edit"
+          churchId={church?.id ?? ''}
+          initialDate={editingEvent.event_date}
+          event={editingEvent}
+          canSubmit={isAdmin}
+          schedulingSections={schedulingSections}
+          sectionsLoading={sectionsLoading}
+          sectionsError={sectionsError}
+          onRetrySections={() => void refreshSchedulingSections()}
+          onClose={() => setEditingEvent(null)}
+          onSaved={async () => { await refresh(); setEditingEvent(null); setSelectedEvent(null) }}
+        />
+      )}
       {selectedEvent && <EventDetailsPanel event={selectedEvent} slots={slots.filter((slot) => slot.event_id === selectedEvent.id)} filledCount={filledCounts[selectedEvent.id] ?? 0} isAdmin={isAdmin} churchId={church?.id ?? ''} busy={busy} actionError={error} onClose={() => setSelectedEvent(null)} onEdit={() => { setEditingEvent(selectedEvent); setSelectedEvent(null) }} onDelete={() => void handleDelete(selectedEvent)} onDeleteSeries={() => void handleDeleteSeries(selectedEvent)} />}
       {dayListDate && <DayEventsPanel date={dayListDate} events={dayListEvents} filledCounts={filledCounts} slots={slots} onClose={() => setDayListDate(null)} onSelect={(event) => { setDayListDate(null); setSelectedEvent(event) }} />}
     </section>
@@ -328,7 +374,7 @@ function EventForm({
   churchId,
   initialDate,
   event,
-  isAdmin,
+  canSubmit,
   schedulingSections,
   sectionsLoading,
   sectionsError,
@@ -340,7 +386,7 @@ function EventForm({
   churchId: string
   initialDate: string
   event?: ScheduleEvent
-  isAdmin: boolean
+  canSubmit: boolean
   schedulingSections: StructureSection[]
   sectionsLoading: boolean
   sectionsError: string
@@ -476,7 +522,7 @@ function EventForm({
 
   async function submit(eventObject: FormEvent<HTMLFormElement>) {
     eventObject.preventDefault()
-    if (!isAdmin) return
+    if (!canSubmit) return
     if (!title.trim()) { setError('Enter an event title.'); return }
     if (mode === 'create' && schedulingSections.length === 0) {
       setError('Turn on "Use for scheduling" for at least one Structure section first.')
@@ -492,7 +538,7 @@ function EventForm({
   }
 
   const canRetry = mode === 'create' && Boolean(seriesId) && failedDates.length > 0
-  const inputsDisabled = busy || oneSaved || editingFrozen || !isAdmin
+  const inputsDisabled = busy || oneSaved || editingFrozen || !canSubmit
 
   return <div className="schedule-modal-backdrop" role="presentation">
     <aside ref={dialogRef} tabIndex={-1} className="event-editor" role="dialog" aria-modal="true" aria-labelledby="event-editor-heading">
@@ -525,7 +571,7 @@ function EventForm({
           {failedDates.length === 0 && createdDates.length + existingDates.length > 0 && <p className="series-all-created">All requested dates are accounted for.</p>}
         </div>}
         <div className="event-editor-actions">
-          {!oneSaved && <button className="primary-button" type="submit" disabled={busy || structureLoading || (mode === 'create' && !hasSlots) || (seriesId !== null && failedDates.length === 0)}>{busy ? 'Saving…' : canRetry ? 'Retry failed dates' : mode === 'edit' ? 'Save changes' : recurrence === 'none' ? 'Create event' : 'Create recurring events'}<DirectionalIcon /></button>}
+          {!oneSaved && <button className="primary-button" type="submit" disabled={busy || structureLoading || !canSubmit || (mode === 'create' && !hasSlots) || (seriesId !== null && failedDates.length === 0)}>{busy ? 'Saving…' : canRetry ? 'Retry failed dates' : mode === 'edit' ? 'Save changes' : recurrence === 'none' ? 'Create event' : 'Create recurring events'}<DirectionalIcon /></button>}
           <button className="cancel-button" type="button" onClick={onClose} disabled={busy}>{oneSaved || (seriesId !== null && failedDates.length === 0) ? 'Done' : 'Cancel'}</button>
         </div>
       </form>
@@ -628,11 +674,11 @@ type EventMinistryGroup = {
   filled: number
 }
 
-function groupEventSlotsByMinistry(slots: EventSlot[], nodes: import('../lib/types').MinistryNode[], assignments: { slot_id: string }[] = []): EventMinistryGroup[] {
+function groupEventSlotsByMinistry(slots: EventSlot[], nodes: MinistryNode[], assignments: { slot_id: string }[] = []): EventMinistryGroup[] {
   const byId = new Map(nodes.map((node) => [node.id, node]))
   const groups = new Map<string, EventMinistryGroup>()
   for (const slot of [...slots].sort((a, b) => a.sort_order - b.sort_order || a.id.localeCompare(b.id))) {
-    const chain: import('../lib/types').MinistryNode[] = []
+    const chain: MinistryNode[] = []
     let current = slot.node_id ? byId.get(slot.node_id) : undefined
     while (current) {
       chain.unshift(current)
@@ -845,4 +891,3 @@ function dateOrdinal(value: string) {
 function timeKey(value: string | null) {
   return value?.slice(0, 5) ?? ''
 }
-
