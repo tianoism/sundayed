@@ -1210,29 +1210,42 @@ export async function createStructureSection(
   return data as StructureSection
 }
 
-export async function createStructureSectionWithCopy(
+export async function copyStructureNodes(
   churchId: string,
   input: {
-    name: string
-    use_for_scheduling?: boolean
-    sort_order?: number
-    source_section_id?: string | null
+    source_section_id: string
+    target_section_id: string
+    node_ids: string[]
+    target_parent_id?: string | null
     copy_members?: boolean
   }
-): Promise<StructureSection> {
-  const cleanName = formatName(input.name)
-  if (!cleanName) throw new Error('Section name is required.')
-  const { data, error } = await client().rpc('create_structure_section_with_copy', {
+): Promise<number> {
+  if (!input.node_ids.length) return 0
+  const { data, error } = await client().rpc('copy_structure_nodes', {
     p_church_id: churchId,
-    p_name: cleanName,
-    p_use_for_scheduling: input.use_for_scheduling ?? false,
-    p_sort_order: input.sort_order ?? 0,
-    p_source_section_id: input.source_section_id ?? null,
+    p_source_section_id: input.source_section_id,
+    p_target_section_id: input.target_section_id,
+    p_node_ids: input.node_ids,
+    p_target_parent_id: input.target_parent_id ?? null,
     p_copy_members: input.copy_members ?? false,
   })
   if (error) throw error
-  if (!data) throw new Error('The section was created, but no section data was returned.')
-  return data as StructureSection
+  return Number(data ?? 0)
+}
+
+export async function deleteStructureSection(
+  churchId: string,
+  section: Pick<StructureSection, 'id' | 'name'>
+): Promise<void> {
+  const { error } = await client()
+    .from('structure_sections')
+    .delete()
+    .eq('church_id', churchId)
+    .eq('id', section.id)
+  if (error) throw error
+  await logStructureActivity(churchId, 'delete', 'structure_section', section.id, {
+    name: section.name,
+  })
 }
 
 export async function updateStructureSection(
