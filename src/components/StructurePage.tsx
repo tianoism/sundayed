@@ -992,8 +992,8 @@ function CopyStructureDialog({
         style={{
           maxWidth: '580px',
           width: '100%',
-          height: '92vh',
-          maxHeight: '92vh',
+          height: '100vh',
+          maxHeight: '100vh',
           display: 'flex',
           flexDirection: 'column',
         }}
