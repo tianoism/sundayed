@@ -1,1427 +1,1538 @@
-import type { AuthChangeEvent, Session, User } from '@supabase/supabase-js'
-import { supabase } from '../supabase'
-import type {
-  AppMembership,
-  BackupData,
-  ChurchTag,
-  DuplicateEventsResult,
-  EventAssignmentRow,
-  EventSlot,
-  Household,
-  MembershipMinistry,
-  MembershipRole,
-  MembershipWithChurch,
-  MinistryNode,
-  NewMinistryNode,
-  PeopleStatus,
-  Person,
-  PersonPastoralNote,
-  ScheduleEvent,
-  ScheduleEventInput,
-  ScheduleImageAssignment,
-  ScheduleImageData,
-  ScheduleImageEvent,
-  ScheduleRangeData,
-  SlotAssignmentWorkspace,
-  StructureData,
-  StructureMember,
-  StructureSection,
-  TeamData,
-  TeamInvite,
-  TeamMember,
-  Volunteer,
-  VolunteerImportRow,
-  VolunteerImportSummary,
-  VolunteerInput,
-  VolunteerName,
-  VolunteerTag,
-  VolunteerWorkspace,
-} from './types'
-import { appHashUrl } from './urls'
-import { persistAssignment } from './assignmentSave'
-import { formatName, hasDuplicateName, nameKey } from './formatName'
-import { duplicateNameMessage, mapUniqueNameError } from './nameErrors'
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import {
+  copyStructureNodes,
+  createExampleStructure,
+  createMinistryNode,
+  createStructureSection,
+  createTag,
+  deleteMinistrySubtree,
+  deleteStructureSection,
+  deleteTag,
+  loadPeople,
+  loadStructure,
+  loadStructureMembers,
+  loadStructureSections,
+  removeStructureMember,
+  renameMinistryNode,
+  renameTag,
+  reorderMinistrySiblings,
+  setMinistryNodeTag,
+  updateStructureSection,
+  upsertStructureMember,
+} from '../lib/api'
+import { errorMessage, useAuth } from '../lib/AuthContext'
+import { useDialogAccessibility } from '../lib/useDialogAccessibility'
+import type { ChurchTag, MinistryNode, Person, StructureData, StructureMember, StructureSection } from '../lib/types'
+import { structureLevel } from '../lib/structureLevel'
+import { formatName, hasDuplicateName } from '../lib/formatName'
+import { duplicateNameMessage } from '../lib/nameErrors'
+import { DirectionalIcon, StandardIcon } from './ui'
+import { expandableNodeIds, reconcileExpandedNodes } from '../lib/structureExpansion'
+import {
+  DEFAULT_STRUCTURE_IMAGE_FIELDS,
+  downloadStructureImage,
+  renderStructureImage,
+  type StructureImageFields,
+  type StructureImageMember,
+} from '../lib/exportStructureImage'
 
-function client() {
-  if (!supabase) throw new Error('Supabase is not configured. Add the required environment values and restart the app.')
-  return supabase
-}
+export default function StructurePage() {
+  const { church, role } = useAuth()
+  const [data, setData] = useState<StructureData>({ tags: [], nodes: [] })
+  const [sections, setSections] = useState<StructureSection[]>([])
+  const [structureMembers, setStructureMembers] = useState<StructureMember[]>([])
+  const [people, setPeople] = useState<Person[]>([])
+  const [activeSectionId, setActiveSectionId] = useState<string>('')
+  const [loading, setLoading] = useState(true)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [expanded, setExpanded] = useState<Set<string>>(new Set())
+  const [previewImage, setPreviewImage] = useState<{ dataUrl: string; filename: string } | null>(null)
+  const [exportFields, setExportFields] = useState<StructureImageFields>(DEFAULT_STRUCTURE_IMAGE_FIELDS)
+  const [notice, setNotice] = useState('')
+  const noticeTimer = useRef<number | null>(null)
+  const [tagName, setTagName] = useState('')
+  const [addingRoot, setAddingRoot] = useState(false)
+  const [addingSection, setAddingSection] = useState(false)
+  const [editingSectionId, setEditingSectionId] = useState<string | null>(null)
+  const [editSectionName, setEditSectionName] = useState('')
+  const [confirmDeleteSectionId, setConfirmDeleteSectionId] = useState<string | null>(null)
+  const [copyTarget, setCopyTarget] = useState<{ targetSectionId: string; targetParentId: string | null } | null>(null)
+  const tagDuplicate = hasDuplicateName(tagName, data.tags)
 
-export async function getSession(): Promise<Session | null> {
-  const { data, error } = await client().auth.getSession()
-  if (error) throw error
-  return data.session
-}
+  const isAdmin = role === 'admin'
+  const refresh = useCallback(async () => {
+    if (!church) return
+    setLoading(true)
+    setError('')
+    try {
+      const [next, nextSections, nextMembers, nextPeople] = await Promise.all([
+        loadStructure(church.id),
+        loadStructureSections(church.id).catch(() => [] as StructureSection[]),
+        loadStructureMembers(church.id).catch(() => [] as StructureMember[]),
+        loadPeople(church.id).catch(() => [] as Person[]),
+      ])
+      setData(next)
+      setSections(nextSections)
+      setStructureMembers(nextMembers)
+      setPeople(nextPeople)
+      setActiveSectionId((current) => {
+        if (current && nextSections.some((section) => section.id === current)) return current
+        return nextSections[0]?.id ?? ''
+      })
+      setExpanded((current) => reconcileExpandedNodes(current, next.nodes))
+    } catch (loadError) {
+      setError(errorMessage(loadError))
+    } finally {
+      setLoading(false)
+    }
+  }, [church])
 
-export function onAuthStateChange(callback: (event: AuthChangeEvent, session: Session | null) => void) {
-  return client().auth.onAuthStateChange(callback).data.subscription
-}
+  useEffect(() => { void refresh() }, [refresh])
+  useEffect(() => () => { if (noticeTimer.current !== null) window.clearTimeout(noticeTimer.current) }, [])
 
-export async function signIn(email: string, password: string) {
-  const { data, error } = await client().auth.signInWithPassword({ email, password })
-  if (error) throw error
-  return data
-}
-
-export async function signUp(email: string, password: string) {
-  const emailRedirectTo = appHashUrl('/login?confirmed=1')
-  const { data, error } = await client().auth.signUp({ email, password, options: { emailRedirectTo } })
-  if (error) throw error
-  return data
-}
-
-export async function signInWithGoogle() {
-  const redirectTo = `${window.location.origin}${import.meta.env.BASE_URL}`
-  const { error } = await client().auth.signInWithOAuth({ provider: 'google', options: { redirectTo } })
-  if (error) throw error
-}
-
-export async function requestPasswordReset(email: string) {
-  const redirectTo = appHashUrl('/login?recovery=1')
-  const { error } = await client().auth.resetPasswordForEmail(email.trim(), { redirectTo })
-  if (error) throw error
-}
-
-export async function updatePassword(password: string) {
-  const { error } = await client().auth.updateUser({ password })
-  if (error) throw error
-}
-
-export async function signOut() {
-  const { error } = await client().auth.signOut()
-  if (error) throw error
-}
-
-export async function loadMembership(userId: string): Promise<AppMembership | null> {
-  const { data, error } = await client()
-    .from('memberships')
-    .select('id, user_id, church_id, role, email, churches(id, name)')
-    .eq('user_id', userId)
-    .maybeSingle()
-
-  if (error) throw error
-  if (!data) return null
-
-  const row = data as unknown as MembershipWithChurch
-  if (!row.churches) throw new Error('Your membership was found, but its church could not be loaded.')
-  return {
-    membership: {
-      id: row.id,
-      user_id: row.user_id,
-      church_id: row.church_id,
-      role: row.role,
-      email: row.email,
-    },
-    church: row.churches,
+  function announceAdded(message: string) {
+    setNotice(message)
+    if (noticeTimer.current !== null) window.clearTimeout(noticeTimer.current)
+    noticeTimer.current = window.setTimeout(() => setNotice(''), 4000)
   }
-}
 
-export async function createChurch(name: string): Promise<string> {
-  const { data, error } = await client().rpc('create_church', { p_name: name })
-  if (error) throw error
-  if (!data) throw new Error('The church was created, but no church ID was returned.')
-  return data as string
-}
+  async function mutate(action: () => Promise<void>): Promise<boolean> {
+    setBusy(true)
+    setError('')
+    try {
+      await action()
+      await refresh()
+      return true
+    } catch (mutationError) {
+      setError(errorMessage(mutationError))
+      return false
+    } finally {
+      setBusy(false)
+    }
+  }
 
-export async function acceptInvite(token: string): Promise<string> {
-  const { data, error } = await client().rpc('accept_invite', { p_token: token })
-  if (error) throw error
-  if (!data) throw new Error('The invite was accepted, but no church ID was returned.')
-  return data as string
-}
-
-export function userFromSession(session: Session | null): User | null {
-  return session?.user ?? null
-}
-
-const structureSelect = 'id, church_id, parent_id, name, tag_id, sort_order, section_id, level_label'
-const tagSelect = 'id, church_id, name'
-const personCoreSelect = 'id, church_id, name, contact, notes, active, status_id'
-
-function filterSchedulableNodes<T extends { section_id?: string | null }>(nodes: T[], sections: StructureSection[]): T[] {
-  const schedulingSectionIds = new Set(
-    sections.filter((section) => section.use_for_scheduling).map((section) => section.id)
+  const activeSection = useMemo(
+    () => sections.find((section) => section.id === activeSectionId) ?? sections[0] ?? null,
+    [sections, activeSectionId]
   )
-  return nodes.filter((node) => Boolean(node.section_id) && schedulingSectionIds.has(node.section_id!))
-}
 
-export async function loadStructure(churchId: string): Promise<StructureData> {
-  const [tagResult, nodeResult] = await Promise.all([
-    client().from('tags').select(tagSelect).eq('church_id', churchId).order('name'),
-    client().from('ministry_nodes').select(structureSelect).eq('church_id', churchId).order('sort_order').order('name'),
-  ])
-  if (tagResult.error) throw tagResult.error
-  if (nodeResult.error) throw nodeResult.error
-  return {
-    tags: tagResult.data as ChurchTag[],
-    nodes: nodeResult.data as MinistryNode[],
-  }
-}
-
-async function logStructureActivity(churchId: string, action: string, entity: string, entityId: string, details: Record<string, unknown>) {
-  const { error } = await client().from('activity_log').insert({
-    church_id: churchId,
-    action,
-    entity,
-    entity_id: entityId,
-    details,
-  })
-  if (error) throw error
-}
-
-export async function createTag(churchId: string, name: string): Promise<ChurchTag> {
-  const cleanName = formatName(name)
-  const existing = await loadStructure(churchId)
-  if (hasDuplicateName(cleanName, existing.tags)) throw new Error(duplicateNameMessage('tag', cleanName))
-  try {
-    const { data, error } = await client().from('tags').insert({ church_id: churchId, name: cleanName }).select(tagSelect).single()
-    if (error) throw error
-    const tag = data as ChurchTag
-    await logStructureActivity(churchId, 'create', 'tag', tag.id, { name: tag.name })
-    return tag
-  } catch (error) {
-    throw mapUniqueNameError(error, 'tag', cleanName)
-  }
-}
-
-export async function renameTag(churchId: string, tag: ChurchTag, name: string): Promise<ChurchTag> {
-  const cleanName = formatName(name)
-  const existing = await loadStructure(churchId)
-  if (hasDuplicateName(cleanName, existing.tags, tag.id)) throw new Error(duplicateNameMessage('tag', cleanName))
-  try {
-    const { data, error } = await client().from('tags').update({ name: cleanName }).eq('church_id', churchId).eq('id', tag.id).select(tagSelect).single()
-    if (error) throw error
-    const updated = data as ChurchTag
-    await logStructureActivity(churchId, 'rename', 'tag', tag.id, { from: tag.name, to: updated.name })
-    return updated
-  } catch (error) {
-    throw mapUniqueNameError(error, 'tag', cleanName)
-  }
-}
-
-export async function deleteTag(churchId: string, tag: ChurchTag) {
-  const { data: slots, error: slotError } = await client()
-    .from('ministry_nodes')
-    .select(structureSelect)
-    .eq('church_id', churchId)
-    .eq('tag_id', tag.id)
-  if (slotError) throw slotError
-  for (const node of (slots ?? []) as MinistryNode[]) {
-    await setMinistryNodeTag(churchId, node, null)
-  }
-  const { error } = await client().from('tags').delete().eq('church_id', churchId).eq('id', tag.id)
-  if (error) throw error
-  await logStructureActivity(churchId, 'delete', 'tag', tag.id, { name: tag.name })
-}
-
-export async function createMinistryNode(node: NewMinistryNode): Promise<MinistryNode> {
-  const cleanNode = { ...node, name: formatName(node.name) }
-  try {
-    const { data, error } = await client().from('ministry_nodes').insert(cleanNode).select(structureSelect).single()
-    if (error) throw error
-    const created = data as MinistryNode
-    await logStructureActivity(node.church_id, 'create', 'ministry_node', created.id, {
-      name: created.name,
-      parent_id: created.parent_id,
-      tag_id: created.tag_id,
+  const visibleNodes = useMemo(() => {
+    if (!activeSection) return data.nodes
+    const isFirstSection = sections[0]?.id === activeSection.id
+    return data.nodes.filter((node) => {
+      if (node.section_id === activeSection.id) return true
+      if (!node.section_id && isFirstSection) return true
+      return false
     })
-    return created
-  } catch (error) {
-    throw mapUniqueNameError(error, 'structure', cleanNode.name)
-  }
-}
+  }, [data.nodes, sections, activeSection])
 
-export async function renameMinistryNode(churchId: string, node: MinistryNode, name: string): Promise<MinistryNode> {
-  const cleanName = formatName(name)
-  try {
-    const { data, error } = await client().from('ministry_nodes').update({ name: cleanName }).eq('church_id', churchId).eq('id', node.id).select(structureSelect).single()
-    if (error) throw error
-    const updated = data as MinistryNode
-    await logStructureActivity(churchId, 'rename', 'ministry_node', node.id, { from: node.name, to: updated.name })
-    return updated
-  } catch (error) {
-    throw mapUniqueNameError(error, 'structure', cleanName)
-  }
-}
-
-export async function updateMinistryNodeLevel(
-  churchId: string,
-  node: MinistryNode,
-  levelLabel: string | null
-): Promise<MinistryNode> {
-  const cleanLabel = levelLabel ? formatName(levelLabel) : null
-  const { data, error } = await client()
-    .from('ministry_nodes')
-    .update({ level_label: cleanLabel || null })
-    .eq('church_id', churchId)
-    .eq('id', node.id)
-    .select(structureSelect)
-    .single()
-  if (error) throw error
-  const updated = data as MinistryNode
-  await logStructureActivity(churchId, 'update', 'ministry_node', node.id, {
-    level_label_from: node.level_label ?? null,
-    level_label_to: updated.level_label ?? null,
-  })
-  return updated
-}
-
-export async function setMinistryNodeTag(churchId: string, node: MinistryNode, tagId: string | null): Promise<MinistryNode> {
-  if (tagId && node.tag_id === null) {
-    const { count, error: childError } = await client().from('ministry_nodes').select('id', { count: 'exact', head: true }).eq('church_id', churchId).eq('parent_id', node.id)
-    if (childError) throw childError
-    if (count) throw new Error('This node has children. Clear its tag to make it a branch.')
-  }
-  const { data, error } = await client().from('ministry_nodes').update({ tag_id: tagId }).eq('church_id', churchId).eq('id', node.id).select(structureSelect).single()
-  if (error) throw error
-  const updated = data as MinistryNode
-  await logStructureActivity(churchId, 'update', 'ministry_node', node.id, { tag_from: node.tag_id, tag_to: tagId })
-  return updated
-}
-
-export async function deleteMinistrySubtree(churchId: string, rootId: string, allNodes: MinistryNode[]) {
-  const children = new Map<string, MinistryNode[]>()
-  for (const node of allNodes) {
-    if (node.parent_id === null) continue
-    const group = children.get(node.parent_id) ?? []
-    group.push(node)
-    children.set(node.parent_id, group)
-  }
-  const subtree: MinistryNode[] = []
-  const visit = (id: string) => {
-    for (const child of children.get(id) ?? []) visit(child.id)
-    const current = allNodes.find((node) => node.id === id)
-    if (current) subtree.push(current)
-  }
-  visit(rootId)
-
-  for (const node of subtree) {
-    const { error } = await client().from('ministry_nodes').delete().eq('church_id', churchId).eq('id', node.id)
-    if (error) throw error
-    await logStructureActivity(churchId, 'delete', 'ministry_node', node.id, { name: node.name, parent_id: node.parent_id })
-  }
-  return subtree.length
-}
-
-export async function reorderMinistrySiblings(churchId: string, first: MinistryNode, second: MinistryNode) {
-  const firstOrder = first.sort_order
-  const secondOrder = second.sort_order
-  for (const [node, sortOrder] of [[first, secondOrder], [second, firstOrder]] as const) {
-    const { error } = await client().from('ministry_nodes').update({ sort_order: sortOrder }).eq('church_id', churchId).eq('id', node.id)
-    if (error) throw error
-    await logStructureActivity(churchId, 'reorder', 'ministry_node', node.id, { from: node.sort_order, to: sortOrder, parent_id: node.parent_id })
-  }
-}
-
-export async function createExampleStructure(churchId: string) {
-  const existingSections = await loadStructureSections(churchId)
-  const targetSection =
-    existingSections[0] ??
-    await createStructureSection(churchId, {
-      name: 'Ministries & Roles',
-      use_for_scheduling: true,
-      sort_order: 0,
+  async function handleCreateSection(name: string, useForScheduling: boolean) {
+    if (!church) return
+    const cleanName = formatName(name)
+    if (!cleanName || hasDuplicateName(cleanName, sections)) return
+    const nextOrder = sections.reduce((max, section) => Math.max(max, section.sort_order), -1) + 1
+    let createdId = ''
+    const saved = await mutate(async () => {
+      const created = await createStructureSection(church.id, {
+        name: cleanName,
+        use_for_scheduling: useForScheduling,
+        sort_order: nextOrder,
+      })
+      createdId = created.id
+      setAddingSection(false)
     })
-
-  const plan = [
-    { key: 'worship', parent: null, name: 'Worship Team', tag: null },
-    { key: 'musicians', parent: 'worship', name: 'Musicians', tag: null },
-    ...['Electric Guitar', 'Acoustic Guitar', 'Bass', 'Keys', 'Drums'].map((name) => ({ key: `musician-${name}`, parent: 'musicians', name, tag: name })),
-    { key: 'singers', parent: 'worship', name: 'Singers', tag: null },
-    ...['Worship Leader', 'Backup 1', 'Backup 2', 'Backup 3'].map((name) => ({ key: `singer-${name}`, parent: 'singers', name, tag: 'Singer' })),
-    { key: 'dancers', parent: 'worship', name: 'Dancers', tag: null },
-    ...['Dancer 1', 'Dancer 2', 'Dancer 3'].map((name) => ({ key: `dancer-${name}`, parent: 'dancers', name, tag: 'Dancer' })),
-    { key: 'media', parent: null, name: 'Multi-Media Team', tag: null },
-    { key: 'photography', parent: 'media', name: 'Photography', tag: null },
-    { key: 'photographer', parent: 'photography', name: 'Photographer', tag: 'Photographer' },
-    { key: 'video', parent: 'media', name: 'Video', tag: null },
-    { key: 'videographer', parent: 'video', name: 'Videographer', tag: 'Videographer' },
-    { key: 'presentation', parent: 'media', name: 'Presentation', tag: null },
-    { key: 'presenter', parent: 'presentation', name: 'Presenter', tag: 'Presenter' },
-  ] as const
-
-  const structure = await loadStructure(churchId)
-  const exampleNames = new Set<string>()
-  for (const item of plan) {
-    const key = nameKey(item.name)
-    if (exampleNames.has(key)) throw new Error(duplicateNameMessage('structure', item.name))
-    exampleNames.add(key)
-  }
-  const resolved = new Map<string, MinistryNode>()
-  const missing: typeof plan[number][] = []
-  for (const item of plan) {
-    const parentId = item.parent ? resolved.get(item.parent)?.id : null
-    const matches = structure.nodes.filter((node) => nameKey(node.name) === nameKey(item.name))
-    const inExpectedParent = matches.find((node) => node.parent_id === parentId)
-    if (matches.some((node) => node.parent_id !== parentId) || (matches.length && !inExpectedParent)) throw new Error(duplicateNameMessage('structure', item.name))
-    if (inExpectedParent) resolved.set(item.key, inExpectedParent)
-    else missing.push(item)
-  }
-
-  const tagNames = ['Electric Guitar', 'Acoustic Guitar', 'Bass', 'Keys', 'Drums', 'Singer', 'Dancer', 'Photographer', 'Videographer', 'Presenter']
-  const tags = new Map<string, ChurchTag>()
-  for (const rawName of tagNames) {
-    const name = formatName(rawName)
-    const existing = structure.tags.find((tag) => nameKey(tag.name) === nameKey(name))
-    tags.set(name, existing ?? await createTag(churchId, name))
-  }
-
-  for (const item of plan) {
-    const existing = resolved.get(item.key)
-    if (!existing) continue
-    const tagId = item.tag ? tags.get(formatName(item.tag))!.id : null
-    if (existing.tag_id !== tagId) await setMinistryNodeTag(churchId, existing, tagId)
-  }
-
-  for (const item of missing) {
-    const parentId = item.parent ? resolved.get(item.parent)!.id : null
-    const siblings = [...structure.nodes, ...resolved.values()].filter((node) => node.parent_id === parentId)
-    const sortOrder = siblings.reduce((max, node) => Math.max(max, node.sort_order), -1) + 1
-    const tagId = item.tag ? tags.get(formatName(item.tag))!.id : null
-    const created = await createMinistryNode({
-      church_id: churchId,
-      parent_id: parentId,
-      name: item.name,
-      tag_id: tagId,
-      sort_order: sortOrder,
-      section_id: targetSection.id,
-      level_label: null,
-    })
-    resolved.set(item.key, created)
-  }
-}
-
-export async function loadTeamData(churchId: string, isAdmin: boolean): Promise<TeamData> {
-  const requests = [
-    client().from('memberships').select('id, church_id, user_id, role, email').eq('church_id', churchId).order('email'),
-    client().from('membership_ministries').select('membership_id, node_id, church_id').eq('church_id', churchId),
-    client().from('ministry_nodes').select(structureSelect).eq('church_id', churchId).order('sort_order').order('name'),
-  ] as const
-  const [memberResult, assignmentResult, nodeResult] = await Promise.all(requests)
-  if (memberResult.error) throw memberResult.error
-  if (assignmentResult.error) throw assignmentResult.error
-  if (nodeResult.error) throw nodeResult.error
-
-  let invites: TeamInvite[] = []
-  if (isAdmin) {
-    const { data, error } = await client().from('invites')
-      .select('id, church_id, email, role, ministry_node_ids, token, status, created_at')
-      .eq('church_id', churchId)
-      .order('created_at', { ascending: false })
-    if (error) throw error
-    invites = (data ?? []) as TeamInvite[]
-  }
-  return {
-    members: (memberResult.data ?? []) as TeamMember[],
-    assignments: (assignmentResult.data ?? []) as MembershipMinistry[],
-    invites,
-    nodes: (nodeResult.data ?? []) as MinistryNode[],
-  }
-}
-
-export async function createTeamInvite(
-  churchId: string,
-  email: string,
-  ministryNodeIds: string[],
-  role: MembershipRole = 'leader'
-): Promise<TeamInvite> {
-  if (role === 'leader' && !ministryNodeIds.length) {
-    throw new Error('Select at least one ministry or branch for this head.')
-  }
-  const normalizedEmail = email.trim().toLowerCase()
-  const scopedNodeIds = role === 'admin' ? [] : ministryNodeIds
-  const { data, error } = await client().from('invites').insert({
-    church_id: churchId,
-    email: normalizedEmail,
-    role,
-    ministry_node_ids: scopedNodeIds,
-  }).select('id, church_id, email, role, ministry_node_ids, token, status, created_at').single()
-  if (error) throw error
-  const invite = data as TeamInvite
-  await logStructureActivity(churchId, 'create', 'invite', invite.id, {
-    email: invite.email,
-    role: invite.role,
-    ministry_node_ids: invite.ministry_node_ids,
-  })
-  return invite
-}
-
-export async function revokeTeamInvite(churchId: string, invite: TeamInvite) {
-  const { error } = await client().from('invites').update({ status: 'revoked' }).eq('church_id', churchId).eq('id', invite.id)
-  if (error) throw error
-  await logStructureActivity(churchId, 'revoke', 'invite', invite.id, { email: invite.email })
-}
-
-export async function saveMemberMinistries(churchId: string, member: TeamMember, selectedNodeIds: string[]) {
-  const { data, error } = await client().from('membership_ministries')
-    .select('membership_id, node_id, church_id')
-    .eq('church_id', churchId)
-    .eq('membership_id', member.id)
-  if (error) throw error
-  const current = (data ?? []) as MembershipMinistry[]
-  const currentIds = new Set(current.map((assignment) => assignment.node_id))
-  const selectedIds = new Set(selectedNodeIds)
-  const toAdd = [...selectedIds].filter((id) => !currentIds.has(id))
-  const toRemove = current.filter((assignment) => !selectedIds.has(assignment.node_id))
-
-  if (toAdd.length) {
-    const rows = toAdd.map((nodeId) => ({ membership_id: member.id, node_id: nodeId, church_id: churchId }))
-    const { error: insertError } = await client().from('membership_ministries').insert(rows)
-    if (insertError) throw insertError
-    for (const nodeId of toAdd) {
-      await logStructureActivity(churchId, 'assign', 'membership', member.id, { email: member.email, node_id: nodeId })
+    if (saved && createdId) {
+      setActiveSectionId(createdId)
+      announceAdded(`Added section ${cleanName}`)
     }
   }
 
-  for (const assignment of toRemove) {
-    const { error: deleteError } = await client().from('membership_ministries').delete()
-      .eq('church_id', churchId).eq('membership_id', member.id).eq('node_id', assignment.node_id)
-    if (deleteError) throw deleteError
-    await logStructureActivity(churchId, 'unassign', 'membership', member.id, { email: member.email, node_id: assignment.node_id })
-  }
-}
-
-export async function removeTeamMember(churchId: string, member: TeamMember, actingUserId: string) {
-  if (member.user_id === actingUserId) throw new Error('You cannot remove your own membership.')
-  const { data, error } = await client().from('membership_ministries')
-    .select('membership_id, node_id, church_id')
-    .eq('church_id', churchId)
-    .eq('membership_id', member.id)
-  if (error) throw error
-
-  for (const assignment of (data ?? []) as MembershipMinistry[]) {
-    const { error: deleteAssignmentError } = await client().from('membership_ministries').delete()
-      .eq('church_id', churchId).eq('membership_id', member.id).eq('node_id', assignment.node_id)
-    if (deleteAssignmentError) throw deleteAssignmentError
-    await logStructureActivity(churchId, 'unassign', 'membership', member.id, { email: member.email, node_id: assignment.node_id })
-  }
-
-  const { error: deleteMemberError } = await client().from('memberships').delete().eq('church_id', churchId).eq('id', member.id)
-  if (deleteMemberError) throw deleteMemberError
-  await logStructureActivity(churchId, 'remove', 'membership', member.id, { email: member.email, role: member.role })
-}
-
-export async function updateTeamMemberRole(
-  churchId: string,
-  member: TeamMember,
-  nextRole: TeamMember['role'],
-  actingUserId: string,
-  scopeNodeIds: string[] = []
-): Promise<void> {
-  if (member.user_id === actingUserId) {
-    throw new Error('You cannot change your own role.')
-  }
-  if (nextRole === 'leader' && scopeNodeIds.length === 0) {
-    throw new Error('Select at least one ministry or branch for this head.')
-  }
-
-  const { error } = await client()
-    .from('memberships')
-    .update({ role: nextRole })
-    .eq('church_id', churchId)
-    .eq('id', member.id)
-  if (error) throw error
-
-  if (nextRole === 'admin') {
-    const { error: deleteError } = await client()
-      .from('membership_ministries')
-      .delete()
-      .eq('church_id', churchId)
-      .eq('membership_id', member.id)
-    if (deleteError) throw deleteError
-  } else {
-    await saveMemberMinistries(churchId, { ...member, role: nextRole }, scopeNodeIds)
-  }
-
-  await logStructureActivity(churchId, 'role_change', 'membership', member.id, {
-    email: member.email,
-    from: member.role,
-    to: nextRole,
-    ministry_node_ids: nextRole === 'leader' ? scopeNodeIds : [],
-  })
-}
-
-async function loadAllVolunteers(churchId: string) {
-  const rows: Volunteer[] = []
-  for (let offset = 0; ; offset += 1000) {
-    const { data, error } = await client().from('people')
-      .select(personCoreSelect)
-      .eq('church_id', churchId)
-      .order('name')
-      .order('id')
-      .range(offset, offset + 999)
-    if (error) throw error
-    const page = (data ?? []) as Volunteer[]
-    rows.push(...page)
-    if (page.length < 1000) break
-  }
-  return rows
-}
-
-async function loadVolunteerTags(churchId: string) {
-  const rows: VolunteerTag[] = []
-  for (let offset = 0; ; offset += 1000) {
-    const { data, error } = await client().from('volunteer_tags')
-      .select('volunteer_id, tag_id, church_id')
-      .eq('church_id', churchId)
-      .order('volunteer_id')
-      .order('tag_id')
-      .range(offset, offset + 999)
-    if (error) throw error
-    const page = (data ?? []) as VolunteerTag[]
-    rows.push(...page)
-    if (page.length < 1000) break
-  }
-  return rows
-}
-
-export async function loadVolunteerWorkspace(churchId: string): Promise<VolunteerWorkspace> {
-  const [volunteers, volunteerTags, tagResult] = await Promise.all([
-    loadAllVolunteers(churchId),
-    loadVolunteerTags(churchId),
-    client().from('tags').select(tagSelect).eq('church_id', churchId).order('name'),
-  ])
-  if (tagResult.error) throw tagResult.error
-  return { volunteers, volunteerTags, tags: (tagResult.data ?? []) as ChurchTag[] }
-}
-
-async function syncVolunteerTags(churchId: string, volunteerId: string, oldTagIds: string[], newTagIds: string[]) {
-  const oldSet = new Set(oldTagIds)
-  const newSet = new Set(newTagIds)
-  const toAdd = [...newSet].filter((id) => !oldSet.has(id))
-  const toRemove = [...oldSet].filter((id) => !newSet.has(id))
-  if (toAdd.length) {
-    const { error } = await client().from('volunteer_tags').insert(toAdd.map((tagId) => ({ volunteer_id: volunteerId, tag_id: tagId, church_id: churchId })))
-    if (error) throw error
-    for (const tagId of toAdd) await logStructureActivity(churchId, 'tag_add', 'volunteer', volunteerId, { tag_id: tagId })
-  }
-  for (const tagId of toRemove) {
-    const { error } = await client().from('volunteer_tags').delete().eq('church_id', churchId).eq('volunteer_id', volunteerId).eq('tag_id', tagId)
-    if (error) throw error
-    await logStructureActivity(churchId, 'tag_remove', 'volunteer', volunteerId, { tag_id: tagId })
-  }
-}
-
-export async function createVolunteer(churchId: string, input: VolunteerInput): Promise<Volunteer> {
-  const name = formatName(input.name)
-  if (!name) throw new Error('Name is required.')
-  try {
-    const { data, error } = await client().from('people').insert({
-      church_id: churchId,
-      name,
-      contact: input.contact.trim() || null,
-      birthday: input.birthday?.trim() || null,
-      notes: input.notes.trim() || null,
-      active: input.active,
-      status_id: input.status_id ?? null,
-    }).select(personCoreSelect).single()
-    if (error) throw error
-    const volunteer = data as Volunteer
-    await logStructureActivity(churchId, 'create', 'volunteer', volunteer.id, {
-      name: volunteer.name,
-      active: volunteer.active,
-      status_id: volunteer.status_id ?? null,
+  async function handleDeleteSection(section: StructureSection) {
+    if (!church) return
+    const remaining = sections.filter((item) => item.id !== section.id)
+    const saved = await mutate(async () => {
+      await deleteStructureSection(church.id, section)
+      setConfirmDeleteSectionId(null)
     })
-    await syncVolunteerTags(churchId, volunteer.id, [], input.tagIds)
-    return volunteer
-  } catch (error) {
-    throw mapUniqueNameError(error, 'volunteer', name)
-  }
-}
-
-export async function updateVolunteer(churchId: string, volunteer: Volunteer, input: VolunteerInput, oldTagIds: string[]): Promise<Volunteer> {
-  const name = formatName(input.name)
-  if (!name) throw new Error('Name is required.')
-  const nextStatusId = input.status_id === undefined ? (volunteer.status_id ?? null) : input.status_id
-  try {
-    const { data, error } = await client().from('people').update({
-      name,
-      contact: input.contact.trim() || null,
-      birthday: input.birthday?.trim() || null,
-      notes: input.notes.trim() || null,
-      active: input.active,
-      status_id: nextStatusId,
-    }).eq('church_id', churchId).eq('id', volunteer.id).select(personCoreSelect).single()
-    if (error) throw error
-    const updated = data as Volunteer
-    await logStructureActivity(churchId, 'edit', 'volunteer', volunteer.id, {
-      name_from: volunteer.name,
-      name_to: updated.name,
-      active_from: volunteer.active,
-      active_to: updated.active,
-      status_from: volunteer.status_id ?? null,
-      status_to: updated.status_id ?? null,
-    })
-    await syncVolunteerTags(churchId, volunteer.id, oldTagIds, input.tagIds)
-    return updated
-  } catch (error) {
-    throw mapUniqueNameError(error, 'volunteer', name)
-  }
-}
-
-export async function deleteVolunteer(churchId: string, volunteer: Volunteer, tagIds: string[]) {
-  for (const tagId of tagIds) {
-    const { error } = await client().from('volunteer_tags').delete().eq('church_id', churchId).eq('volunteer_id', volunteer.id).eq('tag_id', tagId)
-    if (error) throw error
-    await logStructureActivity(churchId, 'tag_remove', 'volunteer', volunteer.id, { tag_id: tagId })
-  }
-  const { error } = await client().from('people').delete().eq('church_id', churchId).eq('id', volunteer.id)
-  if (error) throw error
-  await logStructureActivity(churchId, 'delete', 'volunteer', volunteer.id, { name: volunteer.name })
-}
-
-export async function importVolunteerRows(churchId: string, rows: VolunteerImportRow[], createMissingTags: boolean): Promise<VolunteerImportSummary> {
-  const [existing, statuses] = await Promise.all([
-    loadVolunteerWorkspace(churchId),
-    loadPeopleStatuses(churchId).catch(() => [] as PeopleStatus[]),
-  ])
-  const statusIdBySlug = new Map(statuses.map((status) => [nameKey(status.slug), status.id]))
-  const statusIdByName = new Map(statuses.map((status) => [nameKey(status.name), status.id]))
-  const knownTags = new Map(existing.tags.map((tag) => [nameKey(tag.name), tag]))
-  const seenNames = new Set(existing.volunteers.map((volunteer) => nameKey(volunteer.name)))
-  const validRows: VolunteerImportRow[] = []
-  let duplicates = 0
-  let errors = 0
-
-  for (const row of rows) {
-    const name = formatName(row.name)
-    if (!name) { errors += 1; continue }
-    const normalized = nameKey(name)
-    if (seenNames.has(normalized)) { duplicates += 1; continue }
-    seenNames.add(normalized)
-    validRows.push({ ...row, name, tagNames: row.tagNames.map(formatName).filter(Boolean) })
-  }
-
-  const unknownByName = new Map<string, string>()
-  for (const name of validRows.flatMap((row) => row.tagNames.map((tag) => tag.trim()).filter(Boolean))) {
-    const normalized = nameKey(name)
-    if (!knownTags.has(normalized) && !unknownByName.has(normalized)) unknownByName.set(normalized, name)
-  }
-  const unknownNames = [...unknownByName.values()]
-  let tagsCreated = 0
-  const unknownTagsSkipped: string[] = []
-  if (createMissingTags) {
-    for (const name of unknownNames) {
-      const tag = await createTag(churchId, name)
-      knownTags.set(nameKey(tag.name), tag)
-      tagsCreated += 1
+    if (saved) {
+      setActiveSectionId(remaining[0]?.id ?? '')
+      announceAdded(`Deleted section ${section.name}`)
     }
-  } else {
-    unknownTagsSkipped.push(...unknownNames)
   }
 
-  let created = 0
-  for (let offset = 0; offset < validRows.length; offset += 100) {
-    const batch = validRows.slice(offset, offset + 100)
-    const { data, error } = await client().from('people').insert(batch.map((row) => {
-      const rawStatus = row.statusSlug ? nameKey(row.statusSlug) : ''
-      const statusId = rawStatus ? (statusIdBySlug.get(rawStatus) ?? statusIdByName.get(rawStatus) ?? null) : null
-      return {
-        church_id: churchId,
-        name: row.name,
-        contact: row.contact.trim() || null,
-        notes: row.notes.trim() || null,
-        active: true,
-        status_id: statusId,
+  async function handleCopyNodes(
+    sourceSectionId: string,
+    nodeIds: string[],
+    copyMembers: boolean
+  ): Promise<boolean> {
+    if (!church || !copyTarget || nodeIds.length === 0) return false
+    let copiedCount = 0
+    const saved = await mutate(async () => {
+      copiedCount = await copyStructureNodes(church.id, {
+        source_section_id: sourceSectionId,
+        target_section_id: copyTarget.targetSectionId,
+        node_ids: nodeIds,
+        target_parent_id: copyTarget.targetParentId,
+        copy_members: copyMembers,
+      })
+    })
+    if (saved) {
+      setCopyTarget(null)
+      announceAdded(`Copied ${copiedCount} ${copiedCount === 1 ? 'item' : 'items'}`)
+    }
+    return saved
+  }
+
+  async function handleRenameSection(section: StructureSection, name: string) {
+    if (!church) return
+    const cleanName = formatName(name)
+    if (!cleanName || hasDuplicateName(cleanName, sections, section.id)) return
+    const saved = await mutate(async () => {
+      await updateStructureSection(church.id, section.id, { name: cleanName })
+      setEditingSectionId(null)
+    })
+    if (saved) announceAdded(`Renamed section to ${cleanName}`)
+  }
+
+  async function handleToggleScheduling(section: StructureSection) {
+    if (!church) return
+    const nextValue = !section.use_for_scheduling
+    const saved = await mutate(async () => {
+      await updateStructureSection(church.id, section.id, { use_for_scheduling: nextValue })
+    })
+    if (saved) {
+      announceAdded(
+        nextValue
+          ? `${section.name} is now used for scheduling`
+          : `${section.name} removed from scheduling`
+      )
+    }
+  }
+
+  async function addTag(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!church) return
+    const name = formatName(tagName)
+    if (!name || hasDuplicateName(name, data.tags)) return
+    await mutate(async () => {
+      await createTag(church.id, name)
+      setTagName('')
+    })
+  }
+
+  async function addRootNode(name: string, levelLabel: string) {
+    if (!church) return
+    const cleanName = formatName(name)
+    if (!cleanName) return
+    const nextOrder = visibleNodes.filter((node) => node.parent_id === null).reduce((max, node) => Math.max(max, node.sort_order), -1) + 1
+    const added = await mutate(async () => {
+      await createMinistryNode({
+        church_id: church.id,
+        parent_id: null,
+        name: cleanName,
+        tag_id: null,
+        sort_order: nextOrder,
+        section_id: activeSection?.id,
+        level_label: levelLabel.trim() || null,
+      })
+      setAddingRoot(false)
+    })
+    if (added) announceAdded(`Added ${cleanName}`)
+  }
+
+  async function startExample() {
+    if (!church) return
+    if (await mutate(() => createExampleStructure(church.id))) announceAdded('Example structure added')
+  }
+
+  async function handleRenameTag(tag: ChurchTag, name: string): Promise<boolean> {
+    if (!church) return false
+    const cleanName = formatName(name)
+    if (hasDuplicateName(cleanName, data.tags, tag.id)) return false
+    return mutate(async () => { await renameTag(church.id, tag, cleanName) })
+  }
+
+  async function handleDeleteTag(tag: ChurchTag): Promise<boolean> {
+    if (!church) return false
+    return mutate(async () => { await deleteTag(church.id, tag) })
+  }
+
+  async function handleCreateChild(parent: MinistryNode, name: string, tagId: string | null, levelLabel: string): Promise<boolean> {
+    if (!church) return false
+    const cleanName = formatName(name)
+    if (!cleanName) return false
+    const siblings = data.nodes.filter((node) => node.parent_id === parent.id)
+    const nextOrder = siblings.reduce((max, node) => Math.max(max, node.sort_order), -1) + 1
+    const added = await mutate(async () => {
+      await createMinistryNode({
+        church_id: church.id,
+        parent_id: parent.id,
+        name: cleanName,
+        tag_id: tagId,
+        sort_order: nextOrder,
+        section_id: parent.section_id ?? activeSection?.id,
+        level_label: levelLabel.trim() || null,
+      })
+    })
+    if (added) announceAdded(`Added ${cleanName} under ${parent.name}`)
+    return added
+  }
+
+  async function handleAddSlots(parent: MinistryNode, baseName: string, count: number, tagId: string): Promise<boolean> {
+    if (!church) return false
+    const cleanBase = formatName(baseName)
+    if (!cleanBase) return false
+    const names = Array.from({ length: count }, (_, index) => formatName(count === 1 ? cleanBase : `${cleanBase} ${index + 1}`))
+    const siblings = data.nodes.filter((node) => node.parent_id === parent.id)
+    const firstOrder = siblings.reduce((max, node) => Math.max(max, node.sort_order), -1) + 1
+    const added = await mutate(async () => {
+      for (let index = 0; index < count; index += 1) {
+        await createMinistryNode({
+          church_id: church.id,
+          parent_id: parent.id,
+          name: names[index],
+          tag_id: tagId,
+          sort_order: firstOrder + index,
+          section_id: parent.section_id ?? activeSection?.id,
+        })
       }
-    })).select(personCoreSelect)
-    if (error) {
-      const details = `${(error as { message?: string; details?: string }).message ?? ''} ${(error as { details?: string }).details ?? ''}`.toLocaleLowerCase()
-      const collision = batch.find((row) => details.includes(nameKey(row.name))) ?? batch[0]
-      throw mapUniqueNameError(error, 'volunteer', collision?.name ?? '')
-    }
-    const inserted = (data ?? []) as Volunteer[]
-    const rowByName = new Map(batch.map((row) => [nameKey(row.name), row]))
-    const volunteerByName = new Map(inserted.map((volunteer) => [nameKey(volunteer.name), volunteer]))
-    const links: VolunteerTag[] = []
-    for (const [normalizedName, row] of rowByName) {
-      const volunteer = volunteerByName.get(normalizedName)
-      if (!volunteer) continue
-      const ids = new Set(row.tagNames.map((tagName) => knownTags.get(nameKey(tagName))?.id).filter((id): id is string => Boolean(id)))
-      for (const tagId of ids) links.push({ church_id: churchId, volunteer_id: volunteer.id, tag_id: tagId })
-    }
-    for (let linkOffset = 0; linkOffset < links.length; linkOffset += 500) {
-      const { error: linkError } = await client().from('volunteer_tags').insert(links.slice(linkOffset, linkOffset + 500))
-      if (linkError) throw linkError
-    }
-    created += inserted.length
+    })
+    if (added) announceAdded(`Added ${names.join(', ')} under ${parent.name}`)
+    return added
   }
 
-  const summary = { created, duplicates, errors, tagsCreated, unknownTagsSkipped }
-  await logStructureActivity(churchId, 'import', 'volunteers', churchId, summary)
-  return summary
+  async function handleNodeRename(node: MinistryNode, name: string): Promise<boolean> {
+    if (!church) return false
+    const cleanName = formatName(name)
+    if (!cleanName) return false
+    return mutate(async () => { await renameMinistryNode(church.id, node, cleanName) })
+  }
+
+  async function handleTagChange(node: MinistryNode, tagId: string | null): Promise<boolean> {
+    if (!church) return false
+    return mutate(async () => { await setMinistryNodeTag(church.id, node, tagId) })
+  }
+
+  async function handleDeleteNode(node: MinistryNode): Promise<boolean> {
+    if (!church) return false
+    return mutate(async () => { await deleteMinistrySubtree(church.id, node.id, data.nodes) })
+  }
+
+  async function handleMove(first: MinistryNode, second: MinistryNode): Promise<boolean> {
+    if (!church) return false
+    return mutate(async () => { await reorderMinistrySiblings(church.id, first, second) })
+  }
+
+  async function handleAssignMember(nodeId: string, personId: string, roleLabel: string): Promise<boolean> {
+    if (!church || !personId) return false
+    const person = people.find((item) => item.id === personId)
+    const saved = await mutate(async () => {
+      await upsertStructureMember(church.id, nodeId, personId, roleLabel.trim() || null)
+    })
+    if (saved && person) announceAdded(`Assigned ${person.name}`)
+    return saved
+  }
+
+  async function handleRemoveMember(nodeId: string, personId: string): Promise<boolean> {
+    if (!church) return false
+    const person = people.find((item) => item.id === personId)
+    const removed = await mutate(async () => {
+      await removeStructureMember(church.id, nodeId, personId)
+    })
+    if (removed && person) announceAdded(`Removed ${person.name}`)
+    return removed
+  }
+
+  const peopleById = useMemo(
+    () => new Map(people.map((person) => [person.id, person])),
+    [people]
+  )
+
+  const membersByNode = useMemo(() => {
+    const map = new Map<string, StructureMember[]>()
+    for (const member of structureMembers) {
+      const list = map.get(member.node_id) ?? []
+      list.push(member)
+      map.set(member.node_id, list)
+    }
+    return map
+  }, [structureMembers])
+
+  const exportMembersByNodeId = useMemo(() => {
+    const map = new Map<string, StructureImageMember[]>()
+    for (const member of structureMembers) {
+      const person = peopleById.get(member.person_id)
+      if (!person) continue
+      const list = map.get(member.node_id) ?? []
+      list.push({ name: person.name, roleLabel: member.role_label })
+      map.set(member.node_id, list)
+    }
+    for (const list of map.values()) {
+      list.sort((a, b) => a.name.localeCompare(b.name))
+    }
+    return map
+  }, [peopleById, structureMembers])
+
+  function toggleExportField(key: keyof StructureImageFields) {
+    const next: StructureImageFields = { ...exportFields, [key]: !exportFields[key] }
+    if (key === 'showMembers' && !next.showMembers) next.showMemberRole = false
+    if (key === 'showMemberRole' && next.showMemberRole) next.showMembers = true
+    setExportFields(next)
+    try {
+      setPreviewImage(
+        renderStructureImage({
+          churchName: church?.name,
+          sectionName: activeSection?.name ?? 'Church structure',
+          nodes: visibleNodes,
+          membersByNodeId: exportMembersByNodeId,
+          fields: next,
+        })
+      )
+    } catch (exportError) {
+      setError(errorMessage(exportError))
+    }
+  }
+
+  const roots = useMemo(() => visibleNodes.filter((node) => node.parent_id === null).sort(bySort), [visibleNodes])
+  const childrenByParent = useMemo(() => {
+    const map = new Map<string, MinistryNode[]>()
+    for (const node of visibleNodes) {
+      if (node.parent_id === null) continue
+      const siblings = map.get(node.parent_id) ?? []
+      siblings.push(node)
+      map.set(node.parent_id, siblings)
+    }
+    for (const siblings of map.values()) siblings.sort(bySort)
+    return map
+  }, [visibleNodes])
+
+  if (loading && data.tags.length === 0 && data.nodes.length === 0) {
+    return (
+      <section className="structure-loading">
+        <span className="loading-mark"><StandardIcon name="sparkles" /></span>
+        <p>Loading your church structure…</p>
+      </section>
+    )
+  }
+
+  return (
+    <section className="structure-page">
+      <div className="structure-heading">
+        <div>
+          <p className="eyebrow"><span className="eyebrow-dot" /> CHURCH SETUP</p>
+          <h1>Structure</h1>
+          <p className="structure-subtitle">Customize your sections, hierarchy levels, and scheduling roles.</p>
+        </div>
+        <div className="structure-heading-actions">
+          {visibleNodes.length > 0 && (
+            <>
+              <button className="secondary-button" type="button" onClick={() => setExpanded(expandableNodeIds(visibleNodes))} disabled={busy}>Expand all</button>
+              <button className="secondary-button" type="button" onClick={() => setExpanded(new Set())} disabled={busy}>Collapse all</button>
+              <button
+                className="secondary-button"
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  try {
+                    const result = renderStructureImage({
+                      churchName: church?.name,
+                      sectionName: activeSection?.name ?? 'Church structure',
+                      nodes: visibleNodes,
+                      membersByNodeId: exportMembersByNodeId,
+                      fields: exportFields,
+                    })
+                    setPreviewImage(result)
+                  } catch (exportError) {
+                    setError(errorMessage(exportError))
+                  }
+                }}
+              >
+                Export PNG
+              </button>
+            </>
+          )}
+          {isAdmin && (
+            <button className="secondary-button" type="button" onClick={() => setAddingSection((open) => !open)} disabled={busy}>+ Add section</button>
+          )}
+          {isAdmin && (
+            <button className="primary-button heading-action" type="button" onClick={() => setAddingRoot((open) => !open)} disabled={busy}>+ Add item</button>
+          )}
+        </div>
+      </div>
+
+      {notice && <p className="message success structure-added-notice" role="status" aria-live="polite">{notice}</p>}
+      {!isAdmin && <div className="readonly-note"><StandardIcon name="eye" /> You can view your church structure. Only admins can make changes.</div>}
+      {error && (
+        <div className="message error structure-error" role="alert">
+          <span>{error}</span>
+          <button type="button" className="inline-retry" onClick={() => void refresh()} disabled={loading}>Reload</button>
+        </div>
+      )}
+
+      {addingSection && isAdmin && (
+        <AddSectionForm
+          sections={sections}
+          disabled={busy}
+          onCancel={() => setAddingSection(false)}
+          onSubmit={handleCreateSection}
+        />
+      )}
+
+      {sections.length > 0 && (
+        <div className="volunteer-filters" role="tablist" aria-label="Structure sections">
+          {sections.map((section) => {
+            const isActive = activeSection?.id === section.id
+            return (
+              <button
+                key={section.id}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                className={isActive ? 'primary-button' : 'secondary-button'}
+                onClick={() => setActiveSectionId(section.id)}
+              >
+                {section.name}{section.use_for_scheduling ? ' · Scheduling' : ''}
+              </button>
+            )
+          })}
+        </div>
+      )}
+
+      <div className="structure-layout">
+        <TagsPanel
+          tags={data.tags}
+          nodes={data.nodes}
+          isAdmin={isAdmin}
+          busy={busy}
+          tagName={tagName}
+          setTagName={setTagName}
+          tagDuplicate={tagDuplicate}
+          onAdd={addTag}
+          onRename={handleRenameTag}
+          onDelete={handleDeleteTag}
+        />
+
+        <section className="editor-panel">
+          <div className="panel-heading">
+            <div>
+              <p className="eyebrow">{activeSection ? activeSection.name.toUpperCase() : 'CHURCH STRUCTURE'}</p>
+              {activeSection && editingSectionId === activeSection.id && isAdmin ? (
+                <form
+                  className="tag-edit-form"
+                  onSubmit={(event) => {
+                    event.preventDefault()
+                    void handleRenameSection(activeSection, editSectionName)
+                  }}
+                >
+                  <input
+                    autoComplete="off"
+                    aria-label="Section name"
+                    value={editSectionName}
+                    onChange={(event) => setEditSectionName(event.target.value)}
+                    onBlur={(event) => setEditSectionName(formatName(event.target.value))}
+                    maxLength={80}
+                    required
+                    autoFocus
+                  />
+                  <button type="submit" aria-label="Save section name" disabled={busy || hasDuplicateName(editSectionName, sections, activeSection.id)}><StandardIcon name="check" /></button>
+                  <button type="button" aria-label="Cancel rename" onClick={() => setEditingSectionId(null)}><StandardIcon name="close" /></button>
+                </form>
+              ) : (
+                <h2>{activeSection ? activeSection.name : 'Church structure'}</h2>
+              )}
+            </div>
+            <div className="node-actions">
+              {activeSection && isAdmin && (
+                <>
+                  <label className="active-toggle">
+                    <input
+                      type="checkbox"
+                      checked={activeSection.use_for_scheduling}
+                      disabled={busy}
+                      onChange={() => void handleToggleScheduling(activeSection)}
+                    />
+                    <span className="toggle-track" />
+                    <span>Use for scheduling</span>
+                  </label>
+                  {sections.length > 1 && (
+                    <button
+                      type="button"
+                      className="secondary-button"
+                      disabled={busy}
+                      onClick={() => setCopyTarget({ targetSectionId: activeSection.id, targetParentId: null })}
+                    >
+                      Copy from…
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="node-icon-button"
+                    aria-label={`Rename ${activeSection.name}`}
+                    title="Rename section"
+                    disabled={busy}
+                    onClick={() => {
+                      setEditingSectionId(activeSection.id)
+                      setEditSectionName(activeSection.name)
+                    }}
+                  >
+                    <StandardIcon name="edit" />
+                  </button>
+                  <button
+                    type="button"
+                    className="node-icon-button"
+                    aria-label={`Delete ${activeSection.name}`}
+                    title="Delete section"
+                    disabled={busy}
+                    onClick={() => setConfirmDeleteSectionId(activeSection.id)}
+                  >
+                    <StandardIcon name="close" />
+                  </button>
+                </>
+              )}
+              <span className="count-label">{busy ? 'Saving…' : `${visibleNodes.length} ${visibleNodes.length === 1 ? 'item' : 'items'}`}</span>
+            </div>
+          </div>
+
+          {activeSection && confirmDeleteSectionId === activeSection.id && isAdmin && (
+            <div className="tree-confirm">
+              <span>
+                Delete section <strong>{activeSection.name}</strong> and its{' '}
+                <strong>{visibleNodes.length} {visibleNodes.length === 1 ? 'item' : 'items'}</strong>?
+                Linked events will remain in Schedule without a section.
+              </span>
+              <button
+                type="button"
+                className="danger-button"
+                disabled={busy}
+                onClick={() => void handleDeleteSection(activeSection)}
+              >
+                Delete section
+              </button>
+              <button
+                type="button"
+                className="cancel-button"
+                disabled={busy}
+                onClick={() => setConfirmDeleteSectionId(null)}
+              >
+                Cancel
+              </button>
+            </div>
+          )}
+
+          {addingRoot && isAdmin && (
+            <AddRootForm
+              nodes={data.nodes}
+              disabled={busy}
+              onCancel={() => setAddingRoot(false)}
+              onSubmit={addRootNode}
+            />
+          )}
+
+          {visibleNodes.length === 0 && !error ? (
+            <div className="structure-empty">
+              <div className="empty-illustration" aria-hidden="true"><span>⌘</span><i /><i /><i /></div>
+              <h3>{activeSection ? `${activeSection.name} is empty` : 'Your structure starts here'}</h3>
+              <p>Add an item and build out your own levels, or start with a sample structure.</p>
+              {isAdmin && (
+                <div className="empty-actions">
+                  <button className="primary-button" type="button" onClick={() => setAddingRoot(true)} disabled={busy}>Add your first item <DirectionalIcon /></button>
+                  {data.nodes.length === 0 && (
+                    <button className="secondary-button" type="button" onClick={() => void startExample()} disabled={busy}>{busy ? 'Creating example…' : 'Start with an example'}<DirectionalIcon /></button>
+                  )}
+                </div>
+              )}
+            </div>
+          ) : visibleNodes.length > 0 ? (
+            <div className="tree-list">
+              {roots.map((node, index) => (
+                <TreeNode
+                  key={node.id}
+                  node={node}
+                  depth={0}
+                  siblings={roots}
+                  siblingIndex={index}
+                  nodes={visibleNodes}
+                  allNodes={data.nodes}
+                  childrenByParent={childrenByParent}
+                  membersByNode={membersByNode}
+                  people={people}
+                  peopleById={peopleById}
+                  tags={data.tags}
+                  isAdmin={isAdmin}
+                  busy={busy}
+                  expanded={expanded}
+                  onToggle={(id) => setExpanded((current) => toggleSet(current, id))}
+                  onRename={handleNodeRename}
+                  onTagChange={handleTagChange}
+                  onCreateChild={handleCreateChild}
+                  onAddSlots={handleAddSlots}
+                  onDelete={handleDeleteNode}
+                  onMove={handleMove}
+                  onAssignMember={handleAssignMember}
+                  onRemoveMember={handleRemoveMember}
+                />
+              ))}
+            </div>
+          ) : null}
+        </section>
+      </div>
+
+      {copyTarget && isAdmin && (
+        <CopyStructureDialog
+          sections={sections}
+          allNodes={data.nodes}
+          targetSectionId={copyTarget.targetSectionId}
+          disabled={busy}
+          onClose={() => setCopyTarget(null)}
+          onSubmit={handleCopyNodes}
+        />
+      )}
+
+      {previewImage && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Structure image preview"
+          onClick={() => setPreviewImage(null)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 1000,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '1rem',
+            background: 'rgba(0, 0, 0, 0.72)',
+          }}
+        >
+          <div
+            onClick={(event) => event.stopPropagation()}
+            style={{
+              width: '100%',
+              maxWidth: '960px',
+              maxHeight: '90vh',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '0.75rem',
+              padding: '1rem',
+              borderRadius: '12px',
+              border: '1px solid #3f3f46',
+              background: '#18181b',
+              color: '#f4f4f5',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '1rem' }}>
+              <strong>{previewImage.filename}</strong>
+              <div style={{ display: 'flex', gap: '0.5rem' }}>
+                <button
+                  className="primary-button heading-action"
+                  type="button"
+                  onClick={() => {
+                    downloadStructureImage(previewImage.dataUrl, previewImage.filename)
+                    announceAdded('Exported structure image')
+                  }}
+                >
+                  Download PNG
+                </button>
+                <button
+                  className="secondary-button"
+                  type="button"
+                  onClick={() => setPreviewImage(null)}
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+            <div
+              style={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                gap: '0.65rem 1.1rem',
+                padding: '0.25rem 0',
+                fontSize: '0.88rem',
+              }}
+            >
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={exportFields.showChurchName}
+                  onChange={() => toggleExportField('showChurchName')}
+                />
+                Church name
+              </label>
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={exportFields.showNodeName}
+                  onChange={() => toggleExportField('showNodeName')}
+                />
+                Item name
+              </label>
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={exportFields.showLevelLabel}
+                  onChange={() => toggleExportField('showLevelLabel')}
+                />
+                Level label
+              </label>
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={exportFields.showMembers}
+                  onChange={() => toggleExportField('showMembers')}
+                />
+                Assigned people
+              </label>
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', cursor: exportFields.showMembers ? 'pointer' : 'not-allowed', opacity: exportFields.showMembers ? 1 : 0.55 }}>
+                <input
+                  type="checkbox"
+                  checked={exportFields.showMemberRole}
+                  disabled={!exportFields.showMembers}
+                  onChange={() => toggleExportField('showMemberRole')}
+                />
+                Person role
+              </label>
+            </div>
+            <div
+              style={{
+                overflow: 'auto',
+                borderRadius: '8px',
+                border: '1px solid #27272a',
+                background: '#121214',
+                padding: '0.5rem',
+              }}
+            >
+              <img
+                src={previewImage.dataUrl}
+                alt="Structure hierarchy preview"
+                style={{ display: 'block', maxWidth: '100%', height: 'auto', margin: '0 auto' }}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+    </section>
+  )
 }
 
-const eventSelect = 'id, church_id, title, event_type, event_date, start_time, allow_overlap, notes, series_id, section_id'
-const eventSlotSelect = 'id, event_id, label, group_label, sort_order, tag_id, node_id'
+function AddSectionForm({ sections, disabled, onCancel, onSubmit }: {
+  sections: StructureSection[]
+  disabled: boolean
+  onCancel: () => void
+  onSubmit: (name: string, useForScheduling: boolean) => Promise<void>
+}) {
+  const [name, setName] = useState('')
+  const [useForScheduling, setUseForScheduling] = useState(false)
+  const duplicate = hasDuplicateName(name, sections)
 
-export async function loadScheduleRange(churchId: string, fromDate: string, toDate: string): Promise<ScheduleRangeData> {
-  const events: ScheduleEvent[] = []
-  for (let offset = 0; ; offset += 1000) {
-    const { data, error } = await client().from('events').select(eventSelect).eq('church_id', churchId)
-      .gte('event_date', fromDate).lte('event_date', toDate)
-      .order('event_date').order('start_time').order('title')
-      .range(offset, offset + 999)
-    if (error) throw error
-    const page = (data ?? []) as ScheduleEvent[]
-    events.push(...page)
-    if (page.length < 1000) break
+  return (
+    <form
+      className="add-ministry-form"
+      onSubmit={(event) => {
+        event.preventDefault()
+        const clean = formatName(name)
+        if (clean && !duplicate) void onSubmit(clean, useForScheduling)
+      }}
+    >
+      <label htmlFor="new-section">Section name</label>
+      <input
+        id="new-section"
+        autoComplete="off"
+        value={name}
+        onChange={(event) => setName(event.target.value)}
+        onBlur={(event) => setName(formatName(event.target.value))}
+        maxLength={80}
+        placeholder="e.g. Midweek Service, Youth, Small Groups"
+        required
+        autoFocus
+      />
+      <label className="active-toggle">
+        <input
+          type="checkbox"
+          checked={useForScheduling}
+          onChange={(event) => setUseForScheduling(event.target.checked)}
+        />
+        <span className="toggle-track" />
+        <span>Use for scheduling</span>
+      </label>
+      {duplicate && <p className="inline-field-error" role="status">{duplicateNameMessage('structure', name)}</p>}
+      <button className="primary-button" type="submit" disabled={disabled || !name.trim() || duplicate}>Add section</button>
+      <button className="cancel-button" type="button" onClick={onCancel} disabled={disabled}>Cancel</button>
+    </form>
+  )
+}
+
+function CopyStructureDialog({
+  sections,
+  allNodes,
+  targetSectionId,
+  disabled,
+  onClose,
+  onSubmit,
+}: {
+  sections: StructureSection[]
+  allNodes: MinistryNode[]
+  targetSectionId: string
+  disabled: boolean
+  onClose: () => void
+  onSubmit: (sourceSectionId: string, nodeIds: string[], copyMembers: boolean) => Promise<boolean>
+}) {
+  const sourceSections = useMemo(
+    () => sections.filter((section) => section.id !== targetSectionId),
+    [sections, targetSectionId]
+  )
+  const [sourceSectionId, setSourceSectionId] = useState(sourceSections[0]?.id ?? '')
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
+  const [copyMembers, setCopyMembers] = useState(false)
+  const dialogRef = useDialogAccessibility<HTMLDivElement>(onClose)
+
+  const sourceNodes = useMemo(() => {
+    const isFirstSection = sections[0]?.id === sourceSectionId
+    return allNodes.filter((node) => {
+      if (node.section_id === sourceSectionId) return true
+      if (!node.section_id && isFirstSection) return true
+      return false
+    })
+  }, [allNodes, sections, sourceSectionId])
+
+  const childrenMap = useMemo(() => {
+    const map = new Map<string, MinistryNode[]>()
+    for (const node of sourceNodes) {
+      if (!node.parent_id) continue
+      const list = map.get(node.parent_id) ?? []
+      list.push(node)
+      map.set(node.parent_id, list)
+    }
+    for (const list of map.values()) list.sort(bySort)
+    return map
+  }, [sourceNodes])
+
+  const roots = useMemo(
+    () => sourceNodes.filter((node) => node.parent_id === null).sort(bySort),
+    [sourceNodes]
+  )
+
+  function collectSubtreeIds(rootId: string): string[] {
+    const ids = [rootId]
+    for (const child of childrenMap.get(rootId) ?? []) {
+      ids.push(...collectSubtreeIds(child.id))
+    }
+    return ids
   }
 
-  const slots: EventSlot[] = []
-  const filledSlots = new Map<string, Set<string>>()
-  const eventIds = events.map((event) => event.id)
-  for (let start = 0; start < eventIds.length; start += 200) {
-    const idBatch = eventIds.slice(start, start + 200)
-    for (let offset = 0; ; offset += 1000) {
-      const { data, error } = await client().from('event_slots').select(eventSlotSelect)
-        .in('event_id', idBatch).order('event_id').order('sort_order').order('id')
-        .range(offset, offset + 999)
-      if (error) throw error
-      const page = (data ?? []) as EventSlot[]
-      slots.push(...page)
-      if (page.length < 1000) break
-    }
-    for (let offset = 0; ; offset += 1000) {
-      const { data, error } = await client().from('assignments').select('event_id, slot_id, volunteer_id')
-        .in('event_id', idBatch).order('event_id').order('slot_id').order('volunteer_id')
-        .range(offset, offset + 999)
-      if (error) throw error
-      const page = (data ?? []) as { event_id: string; slot_id: string; volunteer_id: string }[]
-      for (const assignment of page) {
-        const set = filledSlots.get(assignment.event_id) ?? new Set<string>()
-        set.add(assignment.slot_id)
-        filledSlots.set(assignment.event_id, set)
+  function toggleNode(nodeId: string, includeDescendants: boolean) {
+    setSelectedIds((current) => {
+      const next = new Set(current)
+      const ids = includeDescendants ? collectSubtreeIds(nodeId) : [nodeId]
+      const shouldAdd = !next.has(nodeId)
+      for (const id of ids) {
+        if (shouldAdd) next.add(id)
+        else next.delete(id)
       }
-      if (page.length < 1000) break
+      return next
+    })
+  }
+
+  function renderCheckTree(nodes: MinistryNode[], depth: number): React.ReactNode {
+    return nodes.map((node) => {
+      const children = childrenMap.get(node.id) ?? []
+      const checked = selectedIds.has(node.id)
+      return (
+        <div key={node.id} style={{ paddingLeft: `${depth * 18}px`, marginBottom: '0.35rem' }}>
+          <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem', cursor: 'pointer' }}>
+            <input
+              type="checkbox"
+              checked={checked}
+              disabled={disabled}
+              onChange={() => toggleNode(node.id, true)}
+            />
+            <span>{node.name}</span>
+            <small style={{ opacity: 0.65 }}>{node.tag_id ? 'Role' : structureLevel(node)}</small>
+          </label>
+          {children.length > 0 && renderCheckTree(children, depth + 1)}
+        </div>
+      )
+    })
+  }
+
+  return (
+    <div className="schedule-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !disabled) onClose() }}>
+      <div
+        ref={dialogRef}
+        tabIndex={-1}
+        className="event-editor"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="copy-structure-heading"
+        style={{ maxWidth: '560px', width: '100%' }}
+      >
+        <div className="event-editor-heading">
+          <div>
+            <p className="eyebrow">STRUCTURE</p>
+            <h2 id="copy-structure-heading">Copy from another section</h2>
+          </div>
+          <button className="close-editor" type="button" aria-label="Close" onClick={onClose} disabled={disabled}>
+            <StandardIcon name="close" />
+          </button>
+        </div>
+
+        <label htmlFor="copy-source-section">Source section</label>
+        <select
+          id="copy-source-section"
+          value={sourceSectionId}
+          disabled={disabled}
+          onChange={(event) => {
+            setSourceSectionId(event.target.value)
+            setSelectedIds(new Set())
+          }}
+        >
+          {sourceSections.map((section) => (
+            <option key={section.id} value={section.id}>{section.name}</option>
+          ))}
+        </select>
+
+        <div style={{ display: 'flex', gap: '0.5rem', margin: '0.75rem 0' }}>
+          <button
+            type="button"
+            className="secondary-button"
+            disabled={disabled || sourceNodes.length === 0}
+            onClick={() => setSelectedIds(new Set(sourceNodes.map((node) => node.id)))}
+          >
+            Select all
+          </button>
+          <button
+            type="button"
+            className="secondary-button"
+            disabled={disabled || selectedIds.size === 0}
+            onClick={() => setSelectedIds(new Set())}
+          >
+            Clear
+          </button>
+        </div>
+
+        <div style={{ maxHeight: '300px', overflowY: 'auto', padding: '0.5rem 0' }}>
+          {roots.length === 0 ? (
+            <p className="selected-day-empty">This source section has no items yet.</p>
+          ) : (
+            renderCheckTree(roots, 0)
+          )}
+        </div>
+
+        <label className="active-toggle" style={{ margin: '0.75rem 0' }}>
+          <input
+            type="checkbox"
+            checked={copyMembers}
+            disabled={disabled}
+            onChange={(event) => setCopyMembers(event.target.checked)}
+          />
+          <span className="toggle-track" />
+          <span>Also copy assigned people</span>
+        </label>
+
+        <div className="event-editor-actions">
+          <button
+            type="button"
+            className="primary-button"
+            disabled={disabled || !sourceSectionId || selectedIds.size === 0}
+            onClick={() => void onSubmit(sourceSectionId, [...selectedIds], copyMembers)}
+          >
+            Copy {selectedIds.size > 0 ? `${selectedIds.size} selected` : 'selected'}
+          </button>
+          <button type="button" className="cancel-button" onClick={onClose} disabled={disabled}>
+            Cancel
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function TagsPanel({ tags, nodes, isAdmin, busy, tagName, setTagName, tagDuplicate, onAdd, onRename, onDelete }: {
+  tags: ChurchTag[]; nodes: MinistryNode[]; isAdmin: boolean; busy: boolean; tagName: string; setTagName: (name: string) => void; tagDuplicate: boolean
+  onAdd: (event: FormEvent<HTMLFormElement>) => void; onRename: (tag: ChurchTag, name: string) => Promise<boolean>; onDelete: (tag: ChurchTag) => Promise<boolean>
+}) {
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [editName, setEditName] = useState('')
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
+
+  return (
+    <section className="tags-panel">
+      <div className="panel-heading"><div><p className="eyebrow">ROLES</p><h2>Tags</h2></div><span className="count-label">{tags.length}</span></div>
+      <p className="panel-description">Match people to roles used in scheduling.</p>
+      {isAdmin && (
+        <form className="tag-add-form" onSubmit={onAdd}>
+          <label className="sr-only" htmlFor="new-tag">New tag name</label>
+          <input id="new-tag" autoComplete="off" value={tagName} onChange={(event) => setTagName(event.target.value)} onBlur={(event) => setTagName(formatName(event.target.value))} placeholder="Add a tag…" maxLength={60} required disabled={busy} />
+          <button type="submit" aria-label="Add tag" disabled={busy || !tagName.trim() || tagDuplicate}>+</button>
+          {tagDuplicate && <p className="inline-field-error" role="status">{duplicateNameMessage('tag', tagName)}</p>}
+        </form>
+      )}
+      {tags.length === 0 ? <p className="tags-empty">No tags yet.</p> : (
+        <ul className="tag-list">
+          {tags.map((tag) => {
+            const slots = nodes.filter((node) => node.tag_id === tag.id).length
+            const isEditing = editingId === tag.id
+            const isConfirming = confirmDeleteId === tag.id
+            const duplicate = hasDuplicateName(editName, tags, tag.id)
+            return (
+              <li key={tag.id} className="tag-row">
+                {isEditing && isAdmin ? (
+                  <form className="tag-edit-form" onSubmit={(event) => { event.preventDefault(); void onRename(tag, formatName(editName)).then((saved) => { if (saved) setEditingId(null) }) }}>
+                    <input autoComplete="off" aria-label={`Rename ${tag.name}`} value={editName} onChange={(event) => setEditName(event.target.value)} onBlur={(event) => setEditName(formatName(event.target.value))} maxLength={60} required autoFocus />
+                    <button type="submit" aria-label="Save tag name" disabled={busy || duplicate}><StandardIcon name="check" /></button>
+                    <button type="button" aria-label="Cancel rename" onClick={() => setEditingId(null)}><StandardIcon name="close" /></button>
+                    {duplicate && <p className="inline-field-error" role="status">{duplicateNameMessage('tag', editName)}</p>}
+                  </form>
+                ) : (
+                  <>
+                    <span className="tag-dot" />
+                    <span className="tag-name">{tag.name}</span>
+                    <span className="tag-usage">{slots}</span>
+                    {isAdmin && (
+                      <div className="tag-actions">
+                        <button type="button" aria-label={`Rename ${tag.name}`} title="Rename tag" onClick={() => { setEditingId(tag.id); setEditName(tag.name); setConfirmDeleteId(null) }} disabled={busy}><StandardIcon name="edit" /></button>
+                        <button type="button" aria-label={`Delete ${tag.name}`} title="Delete tag" onClick={() => { setConfirmDeleteId(tag.id); setEditingId(null) }} disabled={busy}><StandardIcon name="close" /></button>
+                      </div>
+                    )}
+                  </>
+                )}
+                {isConfirming && isAdmin && (
+                  <div className="confirm-inline">
+                    <p>Delete <strong>{tag.name}</strong>? Roles using it will lose their tag.</p>
+                    <div>
+                      <button type="button" className="danger-button" onClick={() => void onDelete(tag).then((deleted) => { if (deleted) setConfirmDeleteId(null) })} disabled={busy}>Delete tag</button>
+                      <button type="button" className="cancel-button" onClick={() => setConfirmDeleteId(null)} disabled={busy}>Cancel</button>
+                    </div>
+                  </div>
+                )}
+              </li>
+            )
+          })}
+        </ul>
+      )}
+      {isAdmin && <p className="tag-footnote">{tags.length === 1 ? '1 tag' : `${tags.length} tags`} in your church</p>}
+    </section>
+  )
+}
+
+function AddRootForm({ disabled, onCancel, onSubmit }: { nodes: MinistryNode[]; disabled: boolean; onCancel: () => void; onSubmit: (name: string, levelLabel: string) => Promise<void> }) {
+  const [name, setName] = useState('')
+  const [levelLabel, setLevelLabel] = useState('')
+  const duplicate = false
+  return (
+    <form className="add-ministry-form" onSubmit={(event) => { event.preventDefault(); const clean = formatName(name); if (clean && !duplicate) void onSubmit(clean, levelLabel) }}>
+      <label htmlFor="new-root-name">Name</label>
+      <input id="new-root-name" autoComplete="off" value={name} onChange={(event) => setName(event.target.value)} onBlur={(event) => setName(formatName(event.target.value))} maxLength={100} placeholder="e.g. Worship Team, Board, Small Groups" required autoFocus />
+      <label htmlFor="new-root-level">Level label (optional)</label>
+      <input id="new-root-level" autoComplete="off" value={levelLabel} onChange={(event) => setLevelLabel(event.target.value)} maxLength={40} placeholder="e.g. Department, Ministry, Group" />
+      <button className="primary-button" type="submit" disabled={disabled || !name.trim() || duplicate}>Add item</button>
+      <button className="cancel-button" type="button" onClick={onCancel} disabled={disabled}>Cancel</button>
+    </form>
+  )
+}
+
+function TreeNode({
+  node,
+  depth,
+  siblings,
+  siblingIndex,
+  nodes,
+  allNodes,
+  childrenByParent,
+  membersByNode,
+  people,
+  peopleById,
+  tags,
+  isAdmin,
+  busy,
+  expanded,
+  onToggle,
+  onRename,
+  onTagChange,
+  onCreateChild,
+  onAddSlots,
+  onDelete,
+  onMove,
+  onAssignMember,
+  onRemoveMember,
+}: {
+  node: MinistryNode
+  depth: number
+  siblings: MinistryNode[]
+  siblingIndex: number
+  nodes: MinistryNode[]
+  allNodes: MinistryNode[]
+  childrenByParent: Map<string, MinistryNode[]>
+  membersByNode: Map<string, StructureMember[]>
+  people: Person[]
+  peopleById: Map<string, Person>
+  tags: ChurchTag[]
+  isAdmin: boolean
+  busy: boolean
+  expanded: Set<string>
+  onToggle: (id: string) => void
+  onRename: (node: MinistryNode, name: string) => Promise<boolean>
+  onTagChange: (node: MinistryNode, tagId: string | null) => Promise<boolean>
+  onCreateChild: (node: MinistryNode, name: string, tagId: string | null, levelLabel: string) => Promise<boolean>
+  onAddSlots: (node: MinistryNode, baseName: string, count: number, tagId: string) => Promise<boolean>
+  onDelete: (node: MinistryNode) => Promise<boolean>
+  onMove: (first: MinistryNode, second: MinistryNode) => Promise<boolean>
+  onAssignMember: (nodeId: string, personId: string, roleLabel: string) => Promise<boolean>
+  onRemoveMember: (nodeId: string, personId: string) => Promise<boolean>
+}) {
+  const children = childrenByParent.get(node.id) ?? []
+  const assignedMembers = membersByNode.get(node.id) ?? []
+  const isSlot = node.tag_id !== null
+  const fallbackLevel = structureLevel(node)
+  const levelLabel = node.level_label?.trim() || fallbackLevel
+  const isExpanded = expanded.has(node.id)
+  const [editing, setEditing] = useState(false)
+  const [editName, setEditName] = useState(node.name)
+  const [addingChild, setAddingChild] = useState<'branch' | 'role' | null>(null)
+  const [addingSlots, setAddingSlots] = useState(false)
+  const [assigningMember, setAssigningMember] = useState(false)
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [openMenu, setOpenMenu] = useState<'add' | 'more' | null>(null)
+  const addButtonRef = useRef<HTMLButtonElement>(null)
+  const moreButtonRef = useRef<HTMLButtonElement>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
+  const subtreeCount = countSubtree(node.id, nodes)
+  const renameDuplicate = false
+
+  function closeMenu(returnFocus = false) {
+    const trigger = openMenu === 'add' ? addButtonRef.current : moreButtonRef.current
+    setOpenMenu(null)
+    if (returnFocus) requestAnimationFrame(() => trigger?.focus())
+  }
+
+  useEffect(() => {
+    if (!openMenu) return
+    function onPointerDown(event: PointerEvent) {
+      if (event.target instanceof Node && !menuRef.current?.contains(event.target) && !addButtonRef.current?.contains(event.target) && !moreButtonRef.current?.contains(event.target)) closeMenu()
     }
-  }
-
-  return {
-    events,
-    slots,
-    filledCounts: Object.fromEntries([...filledSlots].map(([eventId, ids]) => [eventId, ids.size])),
-  }
-}
-
-export async function loadSlotAssignmentWorkspace(churchId: string, eventId: string, membershipId: string | null): Promise<SlotAssignmentWorkspace> {
-  const [assignments, volunteers, volunteerTags, ministries, nodes, tags, sections] = await Promise.all([
-    loadPages<EventAssignmentRow>((from, to) => client().from('assignments').select('id, event_id, slot_id, volunteer_id, custom_name').eq('event_id', eventId).order('slot_id').order('volunteer_id').range(from, to)),
-    loadPages<Volunteer>((from, to) => client().from('people').select(personCoreSelect).eq('church_id', churchId).order('name').order('id').range(from, to)),
-    loadPages<VolunteerTag>((from, to) => client().from('volunteer_tags').select('volunteer_id, tag_id, church_id').eq('church_id', churchId).order('volunteer_id').order('tag_id').range(from, to)),
-    membershipId ? loadPages<MembershipMinistry>((from, to) => client().from('membership_ministries').select('membership_id, node_id, church_id').eq('church_id', churchId).eq('membership_id', membershipId).order('node_id').range(from, to)) : Promise.resolve([]),
-    loadPages<MinistryNode>((from, to) => client().from('ministry_nodes').select(structureSelect).eq('church_id', churchId).order('id').range(from, to)),
-    loadPages<ChurchTag>((from, to) => client().from('tags').select(tagSelect).eq('church_id', churchId).order('id').range(from, to)),
-    loadStructureSections(churchId),
-  ])
-  const schedulableNodes = filterSchedulableNodes(nodes, sections)
-  return {
-    assignments,
-    volunteers,
-    volunteerTags,
-    ministryNodeIds: ministries.map((item) => item.node_id),
-    nodes: schedulableNodes,
-    tags,
-  }
-}
-
-export async function setSlotAssignment(
-  churchId: string,
-  eventId: string,
-  slotId: string,
-  current: EventAssignmentRow | undefined,
-  volunteerId: string | null,
-  customName: string | null = null
-) {
-  const cleanCustomName = customName?.trim() || null
-  const saved = await persistAssignment({
-    update: async (id, values) => {
-      const { data, error } = await client().from('assignments').update(values).eq('id', id).select('id, event_id, slot_id, volunteer_id, custom_name').single()
-      if (error) throw error
-      return data as EventAssignmentRow
-    },
-    insert: async (values) => {
-      const { data, error } = await client().from('assignments').insert(values).select('id, event_id, slot_id, volunteer_id, custom_name').single()
-      if (error) throw error
-      return data as EventAssignmentRow
-    },
-    remove: async (id) => {
-      const { error } = await client().from('assignments').delete().eq('id', id)
-      if (error) throw error
-    },
-  }, { church_id: churchId, event_id: eventId, slot_id: slotId }, current, volunteerId, cleanCustomName)
-  const { error: logError } = await client().from('activity_log').insert({
-    church_id: churchId,
-    action: volunteerId || cleanCustomName ? 'assign' : 'unassign',
-    entity: 'assignment',
-    entity_id: slotId,
-    details: { event_id: eventId, volunteer_id: volunteerId, custom_name: cleanCustomName },
-  })
-  if (logError) throw logError
-  return saved
-}
-
-export async function loadAssignmentPageData(churchId: string, eventId: string, membershipId: string | null) {
-  const [eventResult, slots, workspace] = await Promise.all([
-    client().from('events').select(eventSelect).eq('church_id', churchId).eq('id', eventId).maybeSingle(),
-    loadPages<EventSlot>((from, to) => client().from('event_slots').select(eventSlotSelect).eq('event_id', eventId).order('sort_order').order('id').range(from, to)),
-    loadSlotAssignmentWorkspace(churchId, eventId, membershipId),
-  ])
-  if (eventResult.error) throw new Error(eventResult.error.message)
-  if (!eventResult.data) throw new Error('This event could not be found in your church schedule.')
-  const allowedNodeIds = new Set(workspace.nodes.map((node) => node.id))
-  const filteredSlots = slots.filter((slot) => !slot.node_id || allowedNodeIds.has(slot.node_id))
-  return { event: eventResult.data as ScheduleEvent, slots: filteredSlots, ...workspace }
-}
-
-export async function previewMissingEventRoles(churchId: string, eventId: string) {
-  const [nodes, slots, sections] = await Promise.all([
-    loadPages<MinistryNode>((from, to) => client().from('ministry_nodes').select(structureSelect).eq('church_id', churchId).range(from, to)),
-    loadPages<EventSlot>((from, to) => client().from('event_slots').select(eventSlotSelect).eq('event_id', eventId).range(from, to)),
-    loadStructureSections(churchId),
-  ])
-  const schedulableNodes = filterSchedulableNodes(nodes, sections)
-  const existing = new Set(slots.map((slot) => slot.node_id).filter(Boolean))
-  const byId = new Map(schedulableNodes.map((node) => [node.id, node]))
-  const missing = schedulableNodes.filter((node) => node.tag_id && !existing.has(node.id)).sort((a, b) => a.sort_order - b.sort_order || a.name.localeCompare(b.name)).map((node) => ({
-    church_id: churchId,
-    event_id: eventId,
-    node_id: node.id,
-    label: node.name,
-    tag_id: node.tag_id,
-    sort_order: node.sort_order,
-    group_label: groupLabelForNode(node, byId),
-  }))
-  return missing
-}
-
-export async function addMissingEventRoles(churchId: string, eventId: string) {
-  const missing = await previewMissingEventRoles(churchId, eventId)
-  if (!missing.length) return 0
-  const { error } = await client().from('event_slots').insert(missing)
-  if (error) throw error
-  const { error: logError } = await client().from('activity_log').insert({ church_id: churchId, action: 'add_missing_roles', entity: 'event', entity_id: eventId, details: { count: missing.length } })
-  if (logError) throw logError
-  return missing.length
-}
-
-export async function addEventRole(churchId: string, eventId: string, nodeId: string) {
-  const [nodes, slots, sections] = await Promise.all([
-    loadPages<MinistryNode>((from, to) => client().from('ministry_nodes').select(structureSelect).eq('church_id', churchId).order('id').range(from, to)),
-    loadPages<EventSlot>((from, to) => client().from('event_slots').select(eventSlotSelect).eq('event_id', eventId).order('sort_order').range(from, to)),
-    loadStructureSections(churchId),
-  ])
-  const schedulableNodes = filterSchedulableNodes(nodes, sections)
-  const node = schedulableNodes.find((item) => item.id === nodeId)
-  if (!node?.tag_id) throw new Error('Choose a tagged role from a scheduling-enabled section.')
-  if (slots.some((slot) => slot.node_id === nodeId)) throw new Error('This role is already included in the event.')
-  const byId = new Map(schedulableNodes.map((item) => [item.id, item]))
-  const { data, error } = await client().from('event_slots').insert({
-    church_id: churchId,
-    event_id: eventId,
-    node_id: node.id,
-    label: formatName(node.name),
-    tag_id: node.tag_id,
-    group_label: groupLabelForNode(node, byId),
-    sort_order: slots.reduce((max, slot) => Math.max(max, slot.sort_order), -1) + 1,
-  }).select(eventSlotSelect).single()
-  if (error) throw error
-  const role = data as EventSlot
-  const { error: logError } = await client().from('activity_log').insert({ church_id: churchId, action: 'add_role', entity: 'event_slot', entity_id: role.id, details: { event_id: eventId, node_id: node.id } })
-  if (logError) throw logError
-  return role
-}
-
-export async function removeEventRole(churchId: string, eventId: string, slot: EventSlot) {
-  const { error: assignmentError } = await client().from('assignments').delete().eq('event_id', eventId).eq('slot_id', slot.id)
-  if (assignmentError) throw assignmentError
-  const { error } = await client().from('event_slots').delete().eq('event_id', eventId).eq('id', slot.id)
-  if (error) throw error
-  const { error: logError } = await client().from('activity_log').insert({ church_id: churchId, action: 'remove_role', entity: 'event_slot', entity_id: slot.id, details: { event_id: eventId, label: slot.label } })
-  if (logError) throw logError
-}
-
-function groupLabelForNode(node: MinistryNode, byId: Map<string, MinistryNode>) {
-  const ancestors: MinistryNode[] = []
-  let current: MinistryNode | undefined = node
-  while (current?.parent_id) {
-    current = byId.get(current.parent_id)
-    if (current) ancestors.unshift(current)
-  }
-  return ancestors.slice(1).map((ancestor) => ancestor.name).join(' > ') || null
-}
-
-export async function createScheduleEvent(input: ScheduleEventInput): Promise<string> {
-  const { data, error } = await client().rpc('create_event', {
-    p_title: input.title,
-    p_event_date: input.event_date,
-    p_start_time: input.start_time,
-    p_event_type: input.event_type,
-    p_allow_overlap: input.allow_overlap,
-    p_series_id: input.series_id,
-    p_notes: input.notes,
-    p_section_id: input.section_id ?? null,
-  })
-  if (error) throw error
-  if (!data) throw new Error('The event was created, but no event ID was returned.')
-  return data as string
-}
-
-export async function updateScheduleEvent(churchId: string, event: ScheduleEvent, input: ScheduleEventInput) {
-  const { error } = await client().from('events').update({
-    title: input.title,
-    event_type: input.event_type,
-    event_date: input.event_date,
-    start_time: input.start_time,
-    allow_overlap: input.allow_overlap,
-    notes: input.notes,
-    section_id: input.section_id ?? null,
-  }).eq('church_id', churchId).eq('id', event.id)
-  if (error) throw error
-  await logStructureActivity(churchId, 'edit', 'event', event.id, {
-    title_from: event.title,
-    title_to: input.title,
-    event_type_from: event.event_type,
-    event_type_to: input.event_type,
-    event_date_from: event.event_date,
-    event_date_to: input.event_date,
-    start_time_from: event.start_time,
-    start_time_to: input.start_time,
-    allow_overlap_from: event.allow_overlap,
-    allow_overlap_to: input.allow_overlap,
-    notes_changed: event.notes !== input.notes,
-    section_id_from: event.section_id ?? null,
-    section_id_to: input.section_id ?? null,
-  })
-}
-
-export async function loadScheduleSeries(churchId: string, seriesId: string): Promise<ScheduleEvent[]> {
-  const events: ScheduleEvent[] = []
-  for (let offset = 0; ; offset += 1000) {
-    const { data, error } = await client().from('events').select(eventSelect).eq('church_id', churchId).eq('series_id', seriesId)
-      .order('event_date').range(offset, offset + 999)
-    if (error) throw error
-    const page = (data ?? []) as ScheduleEvent[]
-    events.push(...page)
-    if (page.length < 1000) break
-  }
-  return events
-}
-
-export async function deleteScheduleEvent(churchId: string, event: ScheduleEvent) {
-  const { error } = await client().from('events').delete().eq('church_id', churchId).eq('id', event.id)
-  if (error) throw error
-  await logStructureActivity(churchId, 'delete', 'event', event.id, { title: event.title, event_date: event.event_date })
-}
-
-export async function deleteScheduleSeries(churchId: string, event: ScheduleEvent): Promise<number> {
-  if (!event.series_id) throw new Error('This event is not part of a recurring series.')
-  const series = await loadScheduleSeries(churchId, event.series_id)
-  const laterEvents = series.filter((item) => item.event_date >= event.event_date)
-  for (const item of laterEvents) {
-    const { error } = await client().from('events').delete().eq('church_id', churchId).eq('id', item.id)
-    if (error) throw error
-    await logStructureActivity(churchId, 'delete', 'event', item.id, { title: item.title, event_date: item.event_date, series_id: event.series_id })
-  }
-  if (laterEvents.length) {
-    await logStructureActivity(churchId, 'series_delete', 'event_series', event.series_id, {
-      from_date: event.event_date,
-      deleted_count: laterEvents.length,
-    })
-  }
-  return laterEvents.length
-}
-
-export async function loadScheduleImageData(churchId: string, monthStart: string, monthEnd: string): Promise<ScheduleImageData> {
-  const [sections] = await Promise.all([loadStructureSections(churchId)])
-  const events: ScheduleImageEvent[] = []
-  for (let offset = 0; ; offset += 1000) {
-    const { data, error } = await client().from('events')
-      .select('id, title, event_type, event_date, start_time')
-      .eq('church_id', churchId).gte('event_date', monthStart).lte('event_date', monthEnd)
-      .order('event_date').order('start_time').order('title').order('id')
-      .range(offset, offset + 999)
-    if (error) throw error
-    const page = (data ?? []) as ScheduleImageEvent[]
-    events.push(...page)
-    if (page.length < 1000) break
-  }
-
-  const eventIds = events.map((event) => event.id)
-  const slots: EventSlot[] = []
-  const assignments: ScheduleImageAssignment[] = []
-  for (let start = 0; start < eventIds.length; start += 200) {
-    const idBatch = eventIds.slice(start, start + 200)
-    for (let offset = 0; ; offset += 1000) {
-      const { data, error } = await client().from('event_slots').select(eventSlotSelect)
-        .in('event_id', idBatch).order('event_id').order('sort_order').order('id')
-        .range(offset, offset + 999)
-      if (error) throw error
-      const page = (data ?? []) as EventSlot[]
-      slots.push(...page)
-      if (page.length < 1000) break
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') { event.preventDefault(); closeMenu(true) }
     }
-    for (let offset = 0; ; offset += 1000) {
-      const { data, error } = await client().from('assignments').select('event_id, slot_id, volunteer_id, custom_name')
-        .in('event_id', idBatch).order('event_id').order('slot_id').order('volunteer_id')
-        .range(offset, offset + 999)
-      if (error) throw error
-      const page = (data ?? []) as ScheduleImageAssignment[]
-      assignments.push(...page)
-      if (page.length < 1000) break
+    document.addEventListener('pointerdown', onPointerDown)
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown)
+      document.removeEventListener('keydown', onKeyDown)
     }
+  }, [openMenu])
+
+  async function saveRename(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const nextName = formatName(editName)
+    if (!nextName || nextName === node.name) { setEditing(false); return }
+    if (renameDuplicate) return
+    const saved = await onRename(node, nextName)
+    if (saved) setEditing(false)
   }
 
-  const volunteerIds = [...new Set(assignments.map((assignment) => assignment.volunteer_id).filter((id): id is string => Boolean(id)))]
-  const volunteers: VolunteerName[] = []
-  for (let start = 0; start < volunteerIds.length; start += 200) {
-    const { data, error } = await client().from('people').select('id, name')
-      .eq('church_id', churchId).in('id', volunteerIds.slice(start, start + 200)).order('name').order('id')
-    if (error) throw error
-    volunteers.push(...((data ?? []) as VolunteerName[]))
+  function chooseAdd(kind: 'branch' | 'role' | 'several') {
+    closeMenu(true)
+    if (kind === 'several') { setAddingSlots((open) => !open); setAddingChild(null); setAssigningMember(false); return }
+    setAddingChild((open) => open === kind ? null : kind)
+    setAddingSlots(false)
+    setAssigningMember(false)
   }
 
-  const allNodes: (ScheduleImageData['ministryNodes'][number] & { section_id?: string | null })[] = []
-  for (let offset = 0; ; offset += 1000) {
-    const { data, error } = await client().from('ministry_nodes')
-      .select('id, parent_id, name, tag_id, sort_order, section_id').eq('church_id', churchId)
-      .order('sort_order').order('name').order('id').range(offset, offset + 999)
-    if (error) throw error
-    const page = (data ?? []) as (ScheduleImageData['ministryNodes'][number] & { section_id?: string | null })[]
-    allNodes.push(...page)
-    if (page.length < 1000) break
+  function handleMenuKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
+    const items = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'))
+    if (items.length === 0) return
+    event.preventDefault()
+    const currentIndex = items.indexOf(document.activeElement as HTMLButtonElement)
+    const nextIndex = event.key === 'Home' ? 0
+      : event.key === 'End' ? items.length - 1
+      : event.key === 'ArrowDown' ? (currentIndex + 1) % items.length
+      : (currentIndex <= 0 ? items.length - 1 : currentIndex - 1)
+    items[nextIndex].focus()
   }
 
-  const ministryNodes = filterSchedulableNodes(allNodes, sections).map(({ id, parent_id, name, tag_id, sort_order }) => ({
-    id,
-    parent_id,
-    name,
-    tag_id,
-    sort_order,
-  }))
+  return (
+    <div className="tree-branch">
+      <div className={`tree-row ${isSlot ? 'tree-slot' : 'tree-group'}`} style={{ '--tree-indent': `${Math.min(depth, 4) * 12}px` } as React.CSSProperties}>
+        <div className="tree-main">
+          <button type="button" className={`tree-expander ${children.length ? '' : 'tree-expander-empty'}`} aria-label={`${isExpanded ? 'Collapse' : 'Expand'} ${node.name}`} aria-expanded={children.length ? isExpanded : undefined} onClick={() => children.length && onToggle(node.id)} disabled={!children.length}>
+            {children.length ? <DirectionalIcon direction={isExpanded ? 'down' : 'next'} /> : <span />}
+          </button>
+          {editing && isAdmin ? (
+            <form className="tree-rename-form" onSubmit={(event) => void saveRename(event)}>
+              <input autoComplete="off" aria-label={`Rename ${node.name}`} value={editName} onChange={(event) => setEditName(event.target.value)} onBlur={(event) => setEditName(formatName(event.target.value))} maxLength={100} required autoFocus />
+              <button type="submit" aria-label="Save node name" title="Save name" disabled={busy || renameDuplicate}><StandardIcon name="check" /></button>
+              <button type="button" aria-label="Cancel rename" title="Cancel rename" onClick={() => { setEditing(false); setEditName(node.name) }}><StandardIcon name="close" /></button>
+            </form>
+          ) : (
+            <span className="tree-name" title={node.name}>{node.name}</span>
+          )}
+          <span className={`structure-level-pill level-${fallbackLevel.toLowerCase()}`}>{levelLabel}</span>
+          {isSlot ? (
+            <select className="node-tag-select" aria-label={`Change ${node.name} tag`} title={`Tag: ${tags.find((tag) => tag.id === node.tag_id)?.name ?? 'Tag unavailable'}`} value={node.tag_id ?? ''} disabled={!isAdmin || busy} onChange={(event) => void onTagChange(node, event.target.value || null)}>
+              <option value="">{node.tag_id ? 'Clear tag' : 'Choose a tag'}</option>
+              {tags.map((tag) => <option key={tag.id} value={tag.id}>{tag.name}</option>)}
+            </select>
+          ) : null}
+          {!isSlot && depth > 0 && children.length === 0 && isAdmin && tags.length > 0 && (
+            <select className="node-tag-select" aria-label={`Choose a tag to make ${node.name} a role`} title="Choose a tag to make this branch a role" value="" disabled={busy} onChange={(event) => { if (event.target.value) void onTagChange(node, event.target.value) }}>
+              <option value="">Choose a tag</option>
+              {tags.map((tag) => <option key={tag.id} value={tag.id}>{tag.name}</option>)}
+            </select>
+          )}
+        </div>
+        {isAdmin && (
+          <div className="node-actions">
+            {!isSlot && (
+              <div className="node-menu-wrap">
+                <button ref={addButtonRef} type="button" className="node-icon-button node-add-button" aria-label={`Add under ${node.name}`} aria-haspopup="menu" aria-expanded={openMenu === 'add'} title="Add child item or role" onClick={() => setOpenMenu((menu) => menu === 'add' ? null : 'add')} disabled={busy}>
+                  Add <DirectionalIcon direction="down" size={16} />
+                </button>
+                {openMenu === 'add' && (
+                  <div className="node-action-menu" role="menu" ref={menuRef} onKeyDown={handleMenuKeyDown}>
+                    <button type="button" role="menuitem" onClick={() => chooseAdd('branch')}>Add sub-group</button>
+                    <button type="button" role="menuitem" onClick={() => chooseAdd('role')}>Add role</button>
+                    <button type="button" role="menuitem" onClick={() => chooseAdd('several')}>Add several roles</button>
+                  </div>
+                )}
+              </div>
+            )}
+            <button type="button" className="node-icon-button" title={siblingIndex === 0 ? 'Move up unavailable: first sibling' : 'Move up'} aria-label={`Move ${node.name} up`} onClick={() => void onMove(siblings[siblingIndex - 1], node)} disabled={busy || siblingIndex === 0}><StandardIcon name="moveUp" /></button>
+            <button type="button" className="node-icon-button" title={siblingIndex === siblings.length - 1 ? 'Move down unavailable: last sibling' : 'Move down'} aria-label={`Move ${node.name} down`} onClick={() => void onMove(node, siblings[siblingIndex + 1])} disabled={busy || siblingIndex === siblings.length - 1}><StandardIcon name="moveDown" /></button>
+            <div className="node-menu-wrap">
+              <button ref={moreButtonRef} type="button" className="node-icon-button" aria-label={`More actions for ${node.name}`} aria-haspopup="menu" aria-expanded={openMenu === 'more'} title="More actions" onClick={() => setOpenMenu((menu) => menu === 'more' ? null : 'more')} disabled={busy}>•••</button>
+              {openMenu === 'more' && (
+                <div className="node-action-menu node-more-menu" role="menu" ref={menuRef} onKeyDown={handleMenuKeyDown}>
+                  <button type="button" role="menuitem" onClick={() => { closeMenu(); setAssigningMember((open) => !open); setAddingChild(null); setAddingSlots(false); setConfirmDelete(false) }}>Assign person</button>
+                  <button type="button" role="menuitem" onClick={() => { closeMenu(); setEditName(node.name); setEditing(true) }}>Rename</button>
+                  <button type="button" role="menuitem" onClick={() => { closeMenu(); setConfirmDelete((open) => !open); setAddingChild(null); setAddingSlots(false); setAssigningMember(false) }}>Delete</button>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
 
-  return { events, slots, assignments, volunteers, ministryNodes }
+      {assignedMembers.length > 0 && (
+        <div
+          className="structure-members-row"
+          style={{ '--tree-indent': `${Math.min(depth, 4) * 12}px` } as React.CSSProperties}
+        >
+          {assignedMembers.map((member) => {
+            const person = peopleById.get(member.person_id)
+            const displayName = person?.name ?? 'Unknown person'
+            return (
+              <span key={member.person_id} className="structure-member-chip">
+                <span>
+                  {displayName}
+                  {member.role_label ? ` · ${member.role_label}` : ''}
+                </span>
+                {isAdmin && (
+                  <button
+                    type="button"
+                    className="structure-member-remove"
+                    aria-label={`Remove ${displayName} from ${node.name}`}
+                    disabled={busy}
+                    onClick={() => void onRemoveMember(node.id, member.person_id)}
+                  >
+                    <StandardIcon name="close" />
+                  </button>
+                )}
+              </span>
+            )
+          })}
+        </div>
+      )}
+      {assigningMember && isAdmin && (
+        <AssignMemberForm
+          node={node}
+          people={people}
+          assignedIds={new Set(assignedMembers.map((member) => member.person_id))}
+          disabled={busy}
+          onCancel={() => setAssigningMember(false)}
+          onSubmit={onAssignMember}
+        />
+      )}
+
+      {addingChild && isAdmin && <AddChildForm node={node} nodes={allNodes} childLabel={addingChild} tags={tags} disabled={busy} onCancel={() => setAddingChild(null)} onSubmit={onCreateChild} />}
+      {addingSlots && isAdmin && <AddSlotsForm node={node} nodes={allNodes} tags={tags} disabled={busy} onCancel={() => setAddingSlots(false)} onSubmit={onAddSlots} />}
+      {confirmDelete && isAdmin && (
+        <div className="tree-confirm">
+          <span>Delete <strong>{node.name}</strong> and everything under it? <strong>{subtreeCount} {subtreeCount === 1 ? 'node' : 'nodes'}</strong> will be deleted.</span>
+          <button type="button" className="danger-button" onClick={() => void onDelete(node).then((deleted) => { if (deleted) setConfirmDelete(false) })} disabled={busy}>Delete {subtreeCount}</button>
+          <button type="button" className="cancel-button" onClick={() => setConfirmDelete(false)} disabled={busy}>Cancel</button>
+        </div>
+      )}
+      {children.length > 0 && isExpanded && (
+        <div className="tree-children">
+          {children.map((child, index) => (
+            <TreeNode
+              key={child.id}
+              node={child}
+              depth={depth + 1}
+              siblings={children}
+              siblingIndex={index}
+              nodes={nodes}
+              allNodes={allNodes}
+              childrenByParent={childrenByParent}
+              membersByNode={membersByNode}
+              people={people}
+              peopleById={peopleById}
+              tags={tags}
+              isAdmin={isAdmin}
+              busy={busy}
+              expanded={expanded}
+              onToggle={onToggle}
+              onRename={onRename}
+              onTagChange={onTagChange}
+              onCreateChild={onCreateChild}
+              onAddSlots={onAddSlots}
+              onDelete={onDelete}
+              onMove={onMove}
+              onAssignMember={onAssignMember}
+              onRemoveMember={onRemoveMember}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  )
 }
 
-export async function loadScheduleEventsInRange(churchId: string, startDate: string, endDate: string): Promise<ScheduleEvent[]> {
-  return loadPages<ScheduleEvent>(async (from, to) => client().from('events')
-    .select(eventSelect).eq('church_id', churchId).gte('event_date', startDate).lte('event_date', endDate)
-    .order('event_date').order('start_time').order('title').order('id').range(from, to))
+function AddChildForm({ node, childLabel, tags, disabled, onCancel, onSubmit }: { node: MinistryNode; nodes: MinistryNode[]; childLabel: string; tags: ChurchTag[]; disabled: boolean; onCancel: () => void; onSubmit: (parent: MinistryNode, name: string, tagId: string | null, levelLabel: string) => Promise<boolean> }) {
+  const [name, setName] = useState('')
+  const [tagId, setTagId] = useState('')
+  const [levelLabel, setLevelLabel] = useState('')
+  const duplicate = false
+  return (
+    <form className="tree-inline-form add-child-form" onSubmit={(event) => { event.preventDefault(); const clean = formatName(name); if (clean && !duplicate) void onSubmit(node, clean, tagId || null, levelLabel).then((created) => { if (created) onCancel() }) }}>
+      <label>New {childLabel}</label>
+      <input autoComplete="off" aria-label={`${childLabel} name`} value={name} onChange={(event) => setName(event.target.value)} onBlur={(event) => setName(formatName(event.target.value))} placeholder={`${childLabel[0].toUpperCase()}${childLabel.slice(1)} name`} maxLength={100} required autoFocus />
+      <label>Level label (optional)</label>
+      <input autoComplete="off" aria-label="Level label" value={levelLabel} onChange={(event) => setLevelLabel(event.target.value)} maxLength={40} placeholder="e.g. Branch, Team, Role" />
+      {childLabel === 'role' && (
+        <>
+          <label>Role tag</label>
+          <select aria-label="Role tag" value={tagId} onChange={(event) => setTagId(event.target.value)} required>
+            <option value="" disabled>Choose a skill tag…</option>
+            {tags.map((tag) => <option key={tag.id} value={tag.id}>{tag.name}</option>)}
+          </select>
+        </>
+      )}
+      <button className="primary-button" type="submit" disabled={disabled || !name.trim() || duplicate || (childLabel === 'role' && !tagId)}>Add {childLabel}</button>
+      <button className="cancel-button" type="button" onClick={onCancel}>Cancel</button>
+    </form>
+  )
 }
 
-export async function loadEventTypeValues(churchId: string): Promise<string[]> {
-  const rows = await loadPages<{ event_type: string }>((from, to) => client().from('events')
-    .select('event_type').eq('church_id', churchId).order('event_type').range(from, to))
-  return rows.map((row) => row.event_type).filter((value): value is string => Boolean(value))
+function AddSlotsForm({ node, tags, disabled, onCancel, onSubmit }: { node: MinistryNode; nodes: MinistryNode[]; tags: ChurchTag[]; disabled: boolean; onCancel: () => void; onSubmit: (node: MinistryNode, baseName: string, count: number, tagId: string) => Promise<boolean> }) {
+  const [baseName, setBaseName] = useState('')
+  const [count, setCount] = useState(1)
+  const [tagId, setTagId] = useState('')
+  return (
+    <form className="tree-inline-form add-slots-form" onSubmit={(event) => { event.preventDefault(); if (formatName(baseName) && tagId) void onSubmit(node, formatName(baseName), count, tagId).then((created) => { if (created) onCancel() }) }}>
+      <label>Base name</label>
+      <input autoComplete="off" aria-label="Role base name" value={baseName} onChange={(event) => setBaseName(event.target.value)} onBlur={(event) => setBaseName(formatName(event.target.value))} placeholder="e.g. Backup" maxLength={80} required />
+      <label>Count</label>
+      <input aria-label="Number of roles" type="number" min={1} max={50} value={count} onChange={(event) => setCount(Math.max(1, Math.min(50, Number(event.target.value))))} required />
+      <label>Tag</label>
+      <select aria-label="Role tag" value={tagId} onChange={(event) => setTagId(event.target.value)} required>
+        <option value="" disabled>Choose a tag…</option>
+        {tags.map((tag) => <option key={tag.id} value={tag.id}>{tag.name}</option>)}
+      </select>
+      <button className="primary-button" type="submit" disabled={disabled || !baseName.trim() || !tagId}>Add several roles</button>
+      <button className="cancel-button" type="button" onClick={onCancel}>Cancel</button>
+    </form>
+  )
 }
 
-export async function duplicateEvents(eventIds: string[], newDates: string[], copyAssignments: boolean): Promise<DuplicateEventsResult> {
-  if (eventIds.length !== newDates.length) throw new Error('Each source event needs one destination date.')
-  const { data, error } = await client().rpc('duplicate_events', {
-    p_event_ids: eventIds,
-    p_new_dates: newDates,
-    p_copy_assignments: copyAssignments,
-  })
-  if (error) throw error
-  const result = (Array.isArray(data) ? data[0] : data) as DuplicateEventsResult | null
-  if (!result) throw new Error('The database did not return a duplication summary.')
-  return result
+function AssignMemberForm({
+  node,
+  people,
+  assignedIds,
+  disabled,
+  onCancel,
+  onSubmit,
+}: {
+  node: MinistryNode
+  people: Person[]
+  assignedIds: Set<string>
+  disabled: boolean
+  onCancel: () => void
+  onSubmit: (nodeId: string, personId: string, roleLabel: string) => Promise<boolean>
+}) {
+  const available = people.filter((person) => person.active && !assignedIds.has(person.id))
+  const [personId, setPersonId] = useState('')
+  const [roleLabel, setRoleLabel] = useState('')
+
+  return (
+    <form
+      className="tree-inline-form assign-member-form"
+      onSubmit={(event) => {
+        event.preventDefault()
+        if (!personId) return
+        void onSubmit(node.id, personId, roleLabel).then((saved) => {
+          if (saved) onCancel()
+        })
+      }}
+    >
+      <label>Person</label>
+      <select
+        aria-label={`Assign person to ${node.name}`}
+        value={personId}
+        onChange={(event) => setPersonId(event.target.value)}
+        required
+        autoFocus
+      >
+        <option value="" disabled>
+          {available.length === 0 ? 'No available people in directory' : 'Choose a person…'}
+        </option>
+        {available.map((person) => (
+          <option key={person.id} value={person.id}>
+            {person.name}
+          </option>
+        ))}
+      </select>
+      <label>Role label (optional)</label>
+      <input
+        autoComplete="off"
+        aria-label="Member role label"
+        value={roleLabel}
+        onChange={(event) => setRoleLabel(event.target.value)}
+        maxLength={60}
+        placeholder="e.g. Head, Assistant, Coordinator"
+      />
+      <button className="primary-button" type="submit" disabled={disabled || !personId}>
+        Assign
+      </button>
+      <button className="cancel-button" type="button" onClick={onCancel} disabled={disabled}>
+        Cancel
+      </button>
+    </form>
+  )
 }
 
-async function loadPages<T>(fetchPage: (from: number, to: number) => PromiseLike<{ data: unknown[] | null; error: { message: string } | null }>): Promise<T[]> {
-  const rows: T[] = []
-  for (let from = 0; ; from += 1000) {
-    const { data, error } = await fetchPage(from, from + 999)
-    if (error) throw new Error(error.message)
-    const page = (data ?? []) as T[]
-    rows.push(...page)
-    if (page.length < 1000) return rows
+function countSubtree(rootId: string, nodes: MinistryNode[]) {
+  const childrenByParent = new Map<string, string[]>()
+  for (const node of nodes) {
+    if (!node.parent_id) continue
+    const children = childrenByParent.get(node.parent_id) ?? []
+    children.push(node.id)
+    childrenByParent.set(node.parent_id, children)
   }
+  const count = (id: string): number => 1 + (childrenByParent.get(id) ?? []).reduce((total, childId) => total + count(childId), 0)
+  return count(rootId)
 }
 
-export async function loadBackupData(churchId: string): Promise<BackupData> {
-  const [volunteers, volunteerTags, tags, nodes, events, slots, assignments, members, membershipMinistries] = await Promise.all([
-    loadPages<Volunteer>((from, to) => client().from('people').select(personCoreSelect).eq('church_id', churchId).order('id').range(from, to)),
-    loadPages<VolunteerTag>((from, to) => client().from('volunteer_tags').select('volunteer_id, tag_id, church_id').eq('church_id', churchId).order('volunteer_id').order('tag_id').range(from, to)),
-    loadPages<ChurchTag>((from, to) => client().from('tags').select(tagSelect).eq('church_id', churchId).order('name').order('id').range(from, to)),
-    loadPages<MinistryNode>((from, to) => client().from('ministry_nodes').select(structureSelect).eq('church_id', churchId).order('sort_order').order('id').range(from, to)),
-    loadPages<ScheduleEvent>((from, to) => client().from('events').select(eventSelect).eq('church_id', churchId).order('event_date').order('start_time').order('id').range(from, to)),
-    loadPages<EventSlot>((from, to) => client().from('event_slots').select(eventSlotSelect).order('event_id').order('sort_order').order('id').range(from, to)),
-    loadPages<ScheduleImageAssignment>((from, to) => client().from('assignments').select('event_id, slot_id, volunteer_id, custom_name').order('event_id').order('slot_id').order('volunteer_id').range(from, to)),
-    loadPages<Pick<TeamMember, 'id' | 'email' | 'role'>>((from, to) => client().from('memberships').select('id, email, role').eq('church_id', churchId).order('email').order('id').range(from, to)),
-    loadPages<MembershipMinistry>((from, to) => client().from('membership_ministries').select('membership_id, node_id, church_id').eq('church_id', churchId).order('membership_id').order('node_id').range(from, to)),
-  ])
-
-  const relevantEventIds = new Set(events.map((event) => event.id))
-  const relevantSlots = slots.filter((slot) => relevantEventIds.has(slot.event_id))
-  const relevantSlotIds = new Set(relevantSlots.map((slot) => slot.id))
-  const relevantAssignments = assignments.filter((assignment) => relevantSlotIds.has(assignment.slot_id))
-  const volunteerIds = new Set(volunteers.map((volunteer) => volunteer.id))
-  const tagsByVolunteer = new Map<string, string[]>()
-  const tagById = new Map(tags.map((tag) => [tag.id, tag.name]))
-  for (const link of volunteerTags) {
-    if (!volunteerIds.has(link.volunteer_id)) continue
-    const names = tagsByVolunteer.get(link.volunteer_id) ?? []
-    const name = tagById.get(link.tag_id)
-    if (name) names.push(name)
-    tagsByVolunteer.set(link.volunteer_id, names)
-  }
-  return {
-    volunteers: volunteers.map((volunteer) => ({ ...volunteer, tags: (tagsByVolunteer.get(volunteer.id) ?? []).sort((a, b) => a.localeCompare(b)) })),
-    tags,
-    nodes,
-    events,
-    slots: relevantSlots,
-    assignments: relevantAssignments,
-    volunteerNames: volunteers.map(({ id, name }) => ({ id, name })),
-    members,
-    membershipMinistries,
-  }
+function toggleSet(current: Set<string>, id: string) {
+  const next = new Set(current)
+  if (next.has(id)) next.delete(id)
+  else next.add(id)
+  return next
 }
 
-export async function loadStructureSections(churchId: string): Promise<StructureSection[]> {
-  const { data, error } = await client()
-    .from('structure_sections')
-    .select('id, church_id, name, sort_order, use_for_scheduling, created_at')
-    .eq('church_id', churchId)
-    .order('sort_order')
-    .order('created_at')
-  if (error) throw error
-  return (data ?? []) as StructureSection[]
-}
-
-export async function createStructureSection(
-  churchId: string,
-  input: { name: string; use_for_scheduling?: boolean; sort_order?: number }
-): Promise<StructureSection> {
-  const cleanName = formatName(input.name)
-  if (!cleanName) throw new Error('Section name is required.')
-  const { data, error } = await client()
-    .from('structure_sections')
-    .insert({
-      church_id: churchId,
-      name: cleanName,
-      use_for_scheduling: input.use_for_scheduling ?? false,
-      sort_order: input.sort_order ?? 0,
-    })
-    .select('id, church_id, name, sort_order, use_for_scheduling, created_at')
-    .single()
-  if (error) throw error
-  return data as StructureSection
-}
-
-export async function updateStructureSection(
-  churchId: string,
-  sectionId: string,
-  patch: Partial<Pick<StructureSection, 'name' | 'use_for_scheduling' | 'sort_order'>>
-): Promise<StructureSection> {
-  const payload = { ...patch }
-  if (payload.name !== undefined) {
-    payload.name = formatName(payload.name)
-    if (!payload.name) throw new Error('Section name is required.')
-  }
-  const { data, error } = await client()
-    .from('structure_sections')
-    .update(payload)
-    .eq('church_id', churchId)
-    .eq('id', sectionId)
-    .select('id, church_id, name, sort_order, use_for_scheduling, created_at')
-    .single()
-  if (error) throw error
-  return data as StructureSection
-}
-
-export async function copyStructureNodes(
-  churchId: string,
-  input: {
-    source_section_id: string
-    target_section_id: string
-    node_ids: string[]
-    target_parent_id?: string | null
-    copy_members?: boolean
-  }
-): Promise<number> {
-  if (!input.node_ids.length) return 0
-  const { data, error } = await client().rpc('copy_structure_nodes', {
-    p_church_id: churchId,
-    p_source_section_id: input.source_section_id,
-    p_target_section_id: input.target_section_id,
-    p_node_ids: input.node_ids,
-    p_target_parent_id: input.target_parent_id ?? null,
-    p_copy_members: input.copy_members ?? false,
-  })
-  if (error) throw error
-  return Number(data ?? 0)
-}
-
-export async function deleteStructureSection(
-  churchId: string,
-  section: Pick<StructureSection, 'id' | 'name'>
-): Promise<void> {
-  const { error } = await client()
-    .from('structure_sections')
-    .delete()
-    .eq('church_id', churchId)
-    .eq('id', section.id)
-  if (error) throw error
-  await logStructureActivity(churchId, 'delete', 'structure_section', section.id, {
-    name: section.name,
-  })
-}
-
-export async function loadStructureMembers(churchId: string): Promise<StructureMember[]> {
-  const { data, error } = await client()
-    .from('structure_members')
-    .select('church_id, node_id, person_id, role_label, joined_at')
-    .eq('church_id', churchId)
-  if (error) throw error
-  return (data ?? []) as StructureMember[]
-}
-
-export async function upsertStructureMember(
-  churchId: string,
-  nodeId: string,
-  personId: string,
-  roleLabel: string | null = null
-): Promise<StructureMember> {
-  const { data, error } = await client()
-    .from('structure_members')
-    .upsert({
-      church_id: churchId,
-      node_id: nodeId,
-      person_id: personId,
-      role_label: roleLabel?.trim() || null,
-    })
-    .select('church_id, node_id, person_id, role_label, joined_at')
-    .single()
-  if (error) throw error
-  return data as StructureMember
-}
-
-export async function removeStructureMember(
-  churchId: string,
-  nodeId: string,
-  personId: string
-): Promise<void> {
-  const { error } = await client()
-    .from('structure_members')
-    .delete()
-    .eq('church_id', churchId)
-    .eq('node_id', nodeId)
-    .eq('person_id', personId)
-  if (error) throw error
-}
-
-export async function loadPeopleStatuses(churchId: string): Promise<PeopleStatus[]> {
-  const { data, error } = await client()
-    .from('people_statuses')
-    .select('id, church_id, name, slug, sort_order, is_system')
-    .eq('church_id', churchId)
-    .order('sort_order')
-    .order('name')
-  if (error) throw error
-  return (data ?? []) as PeopleStatus[]
-}
-
-export async function createPeopleStatus(
-  churchId: string,
-  name: string,
-  sortOrder = 100
-): Promise<PeopleStatus> {
-  const cleanName = formatName(name)
-  if (!cleanName) throw new Error('Status name is required.')
-  const slug = cleanName.toLocaleLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'status'
-  const { data, error } = await client()
-    .from('people_statuses')
-    .insert({
-      church_id: churchId,
-      name: cleanName,
-      slug,
-      sort_order: sortOrder,
-      is_system: false,
-    })
-    .select('id, church_id, name, slug, sort_order, is_system')
-    .single()
-  if (error) throw error
-  return data as PeopleStatus
-}
-
-export async function renamePeopleStatus(
-  churchId: string,
-  statusId: string,
-  name: string
-): Promise<PeopleStatus> {
-  const cleanName = formatName(name)
-  if (!cleanName) throw new Error('Status name is required.')
-  const { data, error } = await client()
-    .from('people_statuses')
-    .update({ name: cleanName })
-    .eq('church_id', churchId)
-    .eq('id', statusId)
-    .select('id, church_id, name, slug, sort_order, is_system')
-    .single()
-  if (error) throw error
-  return data as PeopleStatus
-}
-
-export async function deletePeopleStatus(
-  churchId: string,
-  statusId: string
-): Promise<void> {
-  const { error } = await client()
-    .from('people_statuses')
-    .delete()
-    .eq('church_id', churchId)
-    .eq('id', statusId)
-  if (error) throw error
-}
-
-export async function loadHouseholds(churchId: string): Promise<Household[]> {
-  const { data, error } = await client()
-    .from('households')
-    .select('id, church_id, name, address, created_at')
-    .eq('church_id', churchId)
-    .order('name')
-  if (error) throw error
-  return (data ?? []) as Household[]
-}
-
-export async function loadPeople(churchId: string): Promise<Person[]> {
-  const { data, error } = await client()
-    .from('people')
-    .select('id, church_id, name, contact, birthday, notes, active, status_id, household_id, household_role, created_at')
-    .eq('church_id', churchId)
-    .order('name')
-  if (error) throw error
-  return (data ?? []) as Person[]
-}
-
-export async function setPersonActive(
-  churchId: string,
-  personId: string,
-  active: boolean
-): Promise<Person> {
-  const { data, error } = await client()
-    .from('people')
-    .update({ active })
-    .eq('church_id', churchId)
-    .eq('id', personId)
-    .select('id, church_id, name, contact, birthday, notes, active, status_id, household_id, household_role, created_at')
-    .single()
-  if (error) throw error
-  return data as Person
-}
-
-export async function loadPersonPastoralNotes(
-  churchId: string,
-  personId: string
-): Promise<PersonPastoralNote[]> {
-  const { data, error } = await client()
-    .from('person_pastoral_notes')
-    .select('id, church_id, person_id, author_id, body, created_at')
-    .eq('church_id', churchId)
-    .eq('person_id', personId)
-    .order('created_at', { ascending: false })
-  if (error) throw error
-  return (data ?? []) as PersonPastoralNote[]
+function bySort(first: MinistryNode, second: MinistryNode) {
+  return first.sort_order - second.sort_order || first.name.localeCompare(second.name)
 }
