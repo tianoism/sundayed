@@ -417,6 +417,30 @@ function ScheduleImagePreview({
 function buildRows(data: ScheduleImageData, events: ScheduleImageEvent[]): ImageRow[] {
   const nodes = data.ministryNodes
   const nodeById = new Map(nodes.map((node) => [node.id, node]))
+
+  // Build exact 1:1 pre-order DFS index from the Structure tree
+  const childrenByParent = new Map<string | null, typeof nodes>()
+  for (const node of nodes) {
+    const parentKey = node.parent_id && nodeById.has(node.parent_id) ? node.parent_id : null
+    const siblings = childrenByParent.get(parentKey) ?? []
+    siblings.push(node)
+    childrenByParent.set(parentKey, siblings)
+  }
+  for (const siblings of childrenByParent.values()) {
+    siblings.sort((a, b) => a.sort_order - b.sort_order || a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
+  }
+
+  const treeOrder = new Map<string, number>()
+  let cursor = 0
+  const visit = (parentId: string | null) => {
+    for (const node of childrenByParent.get(parentId) ?? []) {
+      treeOrder.set(node.id, cursor)
+      cursor += 1
+      visit(node.id)
+    }
+  }
+  visit(null)
+
   const rows = new Map<string, ImageRow>()
   const slotsByEvent = new Map<string, EventSlot[]>()
   for (const slot of data.slots) {
@@ -441,36 +465,26 @@ function buildRows(data: ScheduleImageData, events: ScheduleImageEvent[]): Image
 
       const path = slot.node_id ? nodePath(slot.node_id, nodeById) : []
       const root = path[0]
-      const branchPathFromTree = path
-        .slice(1, -1)
-        .filter((node) => node.tag_id === null)
-        .map((node) => node.name)
-        .join(' > ')
-      const split = splitScheduleGroupLabel(slot.group_label, root?.name, branchPathFromTree)
-      const rawMinistryName = root?.name ?? split.ministryName
-      const ministryName =
-        rawMinistryName === 'Other ministries' || rawMinistryName === 'Other roles' ? '' : rawMinistryName
-      const ministryId = root?.id ?? null
       const branchNodes = path.slice(1, -1).filter((node) => node.tag_id === null)
+      const branchPathFromTree = branchNodes.map((node) => node.name).join(' > ')
+      const split = splitScheduleGroupLabel(slot.group_label, root?.name, branchPathFromTree)
+      const ministryName = root?.name ?? split.ministryName
+      const ministryId = root?.id ?? null
       const branchIds = branchNodes.map((node) => node.id)
-      const ministryOrder = root ? [root.sort_order] : [1_000_000]
-      const sortOrder = root
-        ? [
-            root.sort_order,
-            branchNodes.length ? 0 : -1,
-            ...branchNodes.map((node) => node.sort_order),
-            path[path.length - 1]?.sort_order ?? slot.sort_order,
-            slot.sort_order,
-            occurrence,
-          ]
-        : [slot.sort_order, occurrence]
+
+      const rootTreeIndex = root ? (treeOrder.get(root.id) ?? 1_000_000) : 1_000_000
+      const nodeTreeIndex = slot.node_id ? (treeOrder.get(slot.node_id) ?? 1_000_000) : 1_000_000
+
+      const ministryOrder = [rootTreeIndex]
+      const sortOrder = [rootTreeIndex, nodeTreeIndex, slot.sort_order, occurrence]
+
       rows.set(key, {
         key,
         ministryId,
         ministryName,
         ministryOrder,
         sortOrder,
-        branchPath: split.branchPath,
+        branchPath: branchPathFromTree || split.branchPath,
         branchIds,
         label: slot.label,
       })
@@ -484,6 +498,7 @@ function buildRows(data: ScheduleImageData, events: ScheduleImageEvent[]): Image
     group.push(row)
     grouped.set(groupKey, group)
   }
+
   const result: ImageRow[] = []
   const groups = [...grouped.entries()].sort(
     ([, first], [, second]) =>
@@ -495,7 +510,6 @@ function buildRows(data: ScheduleImageData, events: ScheduleImageEvent[]): Image
   }
   return result
 }
-
 function buildBranchOptions(data: ScheduleImageData): BranchOption[] {
   const nodeById = new Map(data.ministryNodes.map((node) => [node.id, node]))
   const rolesByBranch = new Map<string, BranchOption>()
