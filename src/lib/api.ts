@@ -1210,6 +1210,27 @@ export async function createStructureSection(
   return data as StructureSection
 }
 
+export async function updateStructureSection(
+  churchId: string,
+  sectionId: string,
+  patch: Partial<Pick<StructureSection, 'name' | 'use_for_scheduling' | 'sort_order'>>
+): Promise<StructureSection> {
+  const payload = { ...patch }
+  if (payload.name !== undefined) {
+    payload.name = formatName(payload.name)
+    if (!payload.name) throw new Error('Section name is required.')
+  }
+  const { data, error } = await client()
+    .from('structure_sections')
+    .update(payload)
+    .eq('church_id', churchId)
+    .eq('id', sectionId)
+    .select('id, church_id, name, sort_order, use_for_scheduling, created_at')
+    .single()
+  if (error) throw error
+  return data as StructureSection
+}
+
 export async function copyStructureNodes(
   churchId: string,
   input: {
@@ -1246,27 +1267,6 @@ export async function deleteStructureSection(
   await logStructureActivity(churchId, 'delete', 'structure_section', section.id, {
     name: section.name,
   })
-}
-
-export async function updateStructureSection(
-  churchId: string,
-  sectionId: string,
-  patch: Partial<Pick<StructureSection, 'name' | 'use_for_scheduling' | 'sort_order'>>
-): Promise<StructureSection> {
-  const payload = { ...patch }
-  if (payload.name !== undefined) {
-    payload.name = formatName(payload.name)
-    if (!payload.name) throw new Error('Section name is required.')
-  }
-  const { data, error } = await client()
-    .from('structure_sections')
-    .update(payload)
-    .eq('church_id', churchId)
-    .eq('id', sectionId)
-    .select('id, church_id, name, sort_order, use_for_scheduling, created_at')
-    .single()
-  if (error) throw error
-  return data as StructureSection
 }
 
 export async function loadStructureMembers(churchId: string): Promise<StructureMember[]> {
