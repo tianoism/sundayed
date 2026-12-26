@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import {
+  copyStructureNodes,
   createExampleStructure,
   createMinistryNode,
-  createStructureSectionWithCopy,
+  createStructureSection,
   createTag,
   deleteMinistrySubtree,
+  deleteStructureSection,
   deleteTag,
   loadPeople,
   loadStructure,
@@ -19,6 +21,7 @@ import {
   upsertStructureMember,
 } from '../lib/api'
 import { errorMessage, useAuth } from '../lib/AuthContext'
+import { useDialogAccessibility } from '../lib/useDialogAccessibility'
 import type { ChurchTag, MinistryNode, Person, StructureData, StructureMember, StructureSection } from '../lib/types'
 import { structureLevel } from '../lib/structureLevel'
 import { formatName, hasDuplicateName } from '../lib/formatName'
@@ -53,6 +56,8 @@ export default function StructurePage() {
   const [addingSection, setAddingSection] = useState(false)
   const [editingSectionId, setEditingSectionId] = useState<string | null>(null)
   const [editSectionName, setEditSectionName] = useState('')
+  const [confirmDeleteSectionId, setConfirmDeleteSectionId] = useState<string | null>(null)
+  const [copyTarget, setCopyTarget] = useState<{ targetSectionId: string; targetParentId: string | null } | null>(null)
   const tagDuplicate = hasDuplicateName(tagName, data.tags)
 
   const isAdmin = role === 'admin'
@@ -122,36 +127,61 @@ export default function StructurePage() {
     })
   }, [data.nodes, sections, activeSection])
 
-async function handleCreateSection(
-    name: string,
-    useForScheduling: boolean,
-    sourceSectionId: string | null,
-    copyMembers: boolean
-  ) {
+  async function handleCreateSection(name: string, useForScheduling: boolean) {
     if (!church) return
     const cleanName = formatName(name)
     if (!cleanName || hasDuplicateName(cleanName, sections)) return
     const nextOrder = sections.reduce((max, section) => Math.max(max, section.sort_order), -1) + 1
     let createdId = ''
     const saved = await mutate(async () => {
-      const created = await createStructureSectionWithCopy(church.id, {
+      const created = await createStructureSection(church.id, {
         name: cleanName,
         use_for_scheduling: useForScheduling,
         sort_order: nextOrder,
-        source_section_id: sourceSectionId,
-        copy_members: copyMembers,
       })
       createdId = created.id
       setAddingSection(false)
     })
     if (saved && createdId) {
       setActiveSectionId(createdId)
-      announceAdded(
-        sourceSectionId
-          ? `Added section ${cleanName} with copied structure`
-          : `Added section ${cleanName}`
-      )
+      announceAdded(`Added section ${cleanName}`)
     }
+  }
+
+  async function handleDeleteSection(section: StructureSection) {
+    if (!church) return
+    const remaining = sections.filter((item) => item.id !== section.id)
+    const saved = await mutate(async () => {
+      await deleteStructureSection(church.id, section)
+      setConfirmDeleteSectionId(null)
+    })
+    if (saved) {
+      setActiveSectionId(remaining[0]?.id ?? '')
+      announceAdded(`Deleted section ${section.name}`)
+    }
+  }
+
+  async function handleCopyNodes(
+    sourceSectionId: string,
+    nodeIds: string[],
+    copyMembers: boolean
+  ): Promise<boolean> {
+    if (!church || !copyTarget || nodeIds.length === 0) return false
+    let copiedCount = 0
+    const saved = await mutate(async () => {
+      copiedCount = await copyStructureNodes(church.id, {
+        source_section_id: sourceSectionId,
+        target_section_id: copyTarget.targetSectionId,
+        node_ids: nodeIds,
+        target_parent_id: copyTarget.targetParentId,
+        copy_members: copyMembers,
+      })
+    })
+    if (saved) {
+      setCopyTarget(null)
+      announceAdded(`Copied ${copiedCount} ${copiedCount === 1 ? 'item' : 'items'}`)
+    }
+    return saved
   }
 
   async function handleRenameSection(section: StructureSection, name: string) {
@@ -525,6 +555,16 @@ async function handleCreateSection(
                     <span className="toggle-track" />
                     <span>Use for scheduling</span>
                   </label>
+                  {sections.length > 1 && (
+                    <button
+                      type="button"
+                      className="secondary-button"
+                      disabled={busy}
+                      onClick={() => setCopyTarget({ targetSectionId: activeSection.id, targetParentId: null })}
+                    >
+                      Copy from…
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="node-icon-button"
@@ -538,11 +578,47 @@ async function handleCreateSection(
                   >
                     <StandardIcon name="edit" />
                   </button>
+                  <button
+                    type="button"
+                    className="node-icon-button"
+                    aria-label={`Delete ${activeSection.name}`}
+                    title="Delete section"
+                    disabled={busy}
+                    onClick={() => setConfirmDeleteSectionId(activeSection.id)}
+                  >
+                    <StandardIcon name="close" />
+                  </button>
                 </>
               )}
               <span className="count-label">{busy ? 'Saving…' : `${visibleNodes.length} ${visibleNodes.length === 1 ? 'item' : 'items'}`}</span>
             </div>
           </div>
+
+          {activeSection && confirmDeleteSectionId === activeSection.id && isAdmin && (
+            <div className="tree-confirm">
+              <span>
+                Delete section <strong>{activeSection.name}</strong> and its{' '}
+                <strong>{visibleNodes.length} {visibleNodes.length === 1 ? 'item' : 'items'}</strong>?
+                Linked events will remain in Schedule without a section.
+              </span>
+              <button
+                type="button"
+                className="danger-button"
+                disabled={busy}
+                onClick={() => void handleDeleteSection(activeSection)}
+              >
+                Delete section
+              </button>
+              <button
+                type="button"
+                className="cancel-button"
+                disabled={busy}
+                onClick={() => setConfirmDeleteSectionId(null)}
+              >
+                Cancel
+              </button>
+            </div>
+          )}
 
           {addingRoot && isAdmin && (
             <AddRootForm
@@ -601,6 +677,18 @@ async function handleCreateSection(
           ) : null}
         </section>
       </div>
+
+      {copyTarget && isAdmin && (
+        <CopyStructureDialog
+          sections={sections}
+          allNodes={data.nodes}
+          targetSectionId={copyTarget.targetSectionId}
+          disabled={busy}
+          onClose={() => setCopyTarget(null)}
+          onSubmit={handleCopyNodes}
+        />
+      )}
+
       {previewImage && (
         <div
           role="dialog"
@@ -733,17 +821,10 @@ function AddSectionForm({ sections, disabled, onCancel, onSubmit }: {
   sections: StructureSection[]
   disabled: boolean
   onCancel: () => void
-  onSubmit: (
-    name: string,
-    useForScheduling: boolean,
-    sourceSectionId: string | null,
-    copyMembers: boolean
-  ) => Promise<void>
+  onSubmit: (name: string, useForScheduling: boolean) => Promise<void>
 }) {
   const [name, setName] = useState('')
   const [useForScheduling, setUseForScheduling] = useState(false)
-  const [sourceSectionId, setSourceSectionId] = useState('')
-  const [copyMembers, setCopyMembers] = useState(false)
   const duplicate = hasDuplicateName(name, sections)
 
   return (
@@ -752,9 +833,7 @@ function AddSectionForm({ sections, disabled, onCancel, onSubmit }: {
       onSubmit={(event) => {
         event.preventDefault()
         const clean = formatName(name)
-        if (clean && !duplicate) {
-          void onSubmit(clean, useForScheduling, sourceSectionId || null, Boolean(sourceSectionId && copyMembers))
-        }
+        if (clean && !duplicate) void onSubmit(clean, useForScheduling)
       }}
     >
       <label htmlFor="new-section">Section name</label>
@@ -765,29 +844,10 @@ function AddSectionForm({ sections, disabled, onCancel, onSubmit }: {
         onChange={(event) => setName(event.target.value)}
         onBlur={(event) => setName(formatName(event.target.value))}
         maxLength={80}
-        placeholder="e.g. Departments, Small Groups, Leadership"
+        placeholder="e.g. Midweek Service, Youth, Small Groups"
         required
         autoFocus
       />
-      {sections.length > 0 && (
-        <>
-          <label htmlFor="copy-section-source">Copy structure from</label>
-          <select
-            id="copy-section-source"
-            value={sourceSectionId}
-            onChange={(event) => {
-              setSourceSectionId(event.target.value)
-              if (!event.target.value) setCopyMembers(false)
-            }}
-            disabled={disabled}
-          >
-            <option value="">Blank section</option>
-            {sections.map((section) => (
-              <option key={section.id} value={section.id}>{section.name}</option>
-            ))}
-          </select>
-        </>
-      )}
       <label className="active-toggle">
         <input
           type="checkbox"
@@ -797,21 +857,195 @@ function AddSectionForm({ sections, disabled, onCancel, onSubmit }: {
         <span className="toggle-track" />
         <span>Use for scheduling</span>
       </label>
-      {sourceSectionId && (
-        <label className="active-toggle">
+      {duplicate && <p className="inline-field-error" role="status">{duplicateNameMessage('structure', name)}</p>}
+      <button className="primary-button" type="submit" disabled={disabled || !name.trim() || duplicate}>Add section</button>
+      <button className="cancel-button" type="button" onClick={onCancel} disabled={disabled}>Cancel</button>
+    </form>
+  )
+}
+
+function CopyStructureDialog({
+  sections,
+  allNodes,
+  targetSectionId,
+  disabled,
+  onClose,
+  onSubmit,
+}: {
+  sections: StructureSection[]
+  allNodes: MinistryNode[]
+  targetSectionId: string
+  disabled: boolean
+  onClose: () => void
+  onSubmit: (sourceSectionId: string, nodeIds: string[], copyMembers: boolean) => Promise<boolean>
+}) {
+  const sourceSections = useMemo(
+    () => sections.filter((section) => section.id !== targetSectionId),
+    [sections, targetSectionId]
+  )
+  const [sourceSectionId, setSourceSectionId] = useState(sourceSections[0]?.id ?? '')
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
+  const [copyMembers, setCopyMembers] = useState(false)
+  const dialogRef = useDialogAccessibility<HTMLDivElement>(onClose)
+
+  const sourceNodes = useMemo(() => {
+    const isFirstSection = sections[0]?.id === sourceSectionId
+    return allNodes.filter((node) => {
+      if (node.section_id === sourceSectionId) return true
+      if (!node.section_id && isFirstSection) return true
+      return false
+    })
+  }, [allNodes, sections, sourceSectionId])
+
+  const childrenMap = useMemo(() => {
+    const map = new Map<string, MinistryNode[]>()
+    for (const node of sourceNodes) {
+      if (!node.parent_id) continue
+      const list = map.get(node.parent_id) ?? []
+      list.push(node)
+      map.set(node.parent_id, list)
+    }
+    for (const list of map.values()) list.sort(bySort)
+    return map
+  }, [sourceNodes])
+
+  const roots = useMemo(
+    () => sourceNodes.filter((node) => node.parent_id === null).sort(bySort),
+    [sourceNodes]
+  )
+
+  function collectSubtreeIds(rootId: string): string[] {
+    const ids = [rootId]
+    for (const child of childrenMap.get(rootId) ?? []) {
+      ids.push(...collectSubtreeIds(child.id))
+    }
+    return ids
+  }
+
+  function toggleNode(nodeId: string, includeDescendants: boolean) {
+    setSelectedIds((current) => {
+      const next = new Set(current)
+      const ids = includeDescendants ? collectSubtreeIds(nodeId) : [nodeId]
+      const shouldAdd = !next.has(nodeId)
+      for (const id of ids) {
+        if (shouldAdd) next.add(id)
+        else next.delete(id)
+      }
+      return next
+    })
+  }
+
+  function renderCheckTree(nodes: MinistryNode[], depth: number): React.ReactNode {
+    return nodes.map((node) => {
+      const children = childrenMap.get(node.id) ?? []
+      const checked = selectedIds.has(node.id)
+      return (
+        <div key={node.id} style={{ paddingLeft: `${depth * 18}px`, marginBottom: '0.35rem' }}>
+          <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem', cursor: 'pointer' }}>
+            <input
+              type="checkbox"
+              checked={checked}
+              disabled={disabled}
+              onChange={() => toggleNode(node.id, true)}
+            />
+            <span>{node.name}</span>
+            <small style={{ opacity: 0.65 }}>{node.tag_id ? 'Role' : structureLevel(node)}</small>
+          </label>
+          {children.length > 0 && renderCheckTree(children, depth + 1)}
+        </div>
+      )
+    })
+  }
+
+  return (
+    <div className="schedule-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !disabled) onClose() }}>
+      <div
+        ref={dialogRef}
+        tabIndex={-1}
+        className="event-editor"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="copy-structure-heading"
+        style={{ maxWidth: '560px', width: '100%' }}
+      >
+        <div className="event-editor-heading">
+          <div>
+            <p className="eyebrow">STRUCTURE</p>
+            <h2 id="copy-structure-heading">Copy from another section</h2>
+          </div>
+          <button className="close-editor" type="button" aria-label="Close" onClick={onClose} disabled={disabled}>
+            <StandardIcon name="close" />
+          </button>
+        </div>
+
+        <label htmlFor="copy-source-section">Source section</label>
+        <select
+          id="copy-source-section"
+          value={sourceSectionId}
+          disabled={disabled}
+          onChange={(event) => {
+            setSourceSectionId(event.target.value)
+            setSelectedIds(new Set())
+          }}
+        >
+          {sourceSections.map((section) => (
+            <option key={section.id} value={section.id}>{section.name}</option>
+          ))}
+        </select>
+
+        <div style={{ display: 'flex', gap: '0.5rem', margin: '0.75rem 0' }}>
+          <button
+            type="button"
+            className="secondary-button"
+            disabled={disabled || sourceNodes.length === 0}
+            onClick={() => setSelectedIds(new Set(sourceNodes.map((node) => node.id)))}
+          >
+            Select all
+          </button>
+          <button
+            type="button"
+            className="secondary-button"
+            disabled={disabled || selectedIds.size === 0}
+            onClick={() => setSelectedIds(new Set())}
+          >
+            Clear
+          </button>
+        </div>
+
+        <div style={{ maxHeight: '300px', overflowY: 'auto', padding: '0.5rem 0' }}>
+          {roots.length === 0 ? (
+            <p className="selected-day-empty">This source section has no items yet.</p>
+          ) : (
+            renderCheckTree(roots, 0)
+          )}
+        </div>
+
+        <label className="active-toggle" style={{ margin: '0.75rem 0' }}>
           <input
             type="checkbox"
             checked={copyMembers}
+            disabled={disabled}
             onChange={(event) => setCopyMembers(event.target.checked)}
           />
           <span className="toggle-track" />
           <span>Also copy assigned people</span>
         </label>
-      )}
-      {duplicate && <p className="inline-field-error" role="status">{duplicateNameMessage('structure', name)}</p>}
-      <button className="primary-button" type="submit" disabled={disabled || !name.trim() || duplicate}>Add section</button>
-      <button className="cancel-button" type="button" onClick={onCancel} disabled={disabled}>Cancel</button>
-    </form>
+
+        <div className="event-editor-actions">
+          <button
+            type="button"
+            className="primary-button"
+            disabled={disabled || !sourceSectionId || selectedIds.size === 0}
+            onClick={() => void onSubmit(sourceSectionId, [...selectedIds], copyMembers)}
+          >
+            Copy {selectedIds.size > 0 ? `${selectedIds.size} selected` : 'selected'}
+          </button>
+          <button type="button" className="cancel-button" onClick={onClose} disabled={disabled}>
+            Cancel
+          </button>
+        </div>
+      </div>
+    </div>
   )
 }
 
