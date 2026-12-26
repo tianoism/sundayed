@@ -885,6 +885,7 @@ function CopyStructureDialog({
   )
   const [sourceSectionId, setSourceSectionId] = useState(sourceSections[0]?.id ?? '')
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
+  const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set())
   const [copyMembers, setCopyMembers] = useState(false)
   const dialogRef = useDialogAccessibility<HTMLDivElement>(onClose)
 
@@ -914,6 +915,8 @@ function CopyStructureDialog({
     [sourceNodes]
   )
 
+  const expandableIds = useMemo(() => expandableNodeIds(sourceNodes), [sourceNodes])
+
   function collectSubtreeIds(rootId: string): string[] {
     const ids = [rootId]
     for (const child of childrenMap.get(rootId) ?? []) {
@@ -938,27 +941,47 @@ function CopyStructureDialog({
   function renderCheckTree(nodes: MinistryNode[], depth: number): React.ReactNode {
     return nodes.map((node) => {
       const children = childrenMap.get(node.id) ?? []
+      const hasChildren = children.length > 0
+      const isExpanded = expandedIds.has(node.id)
       const checked = selectedIds.has(node.id)
       return (
-        <div key={node.id} style={{ paddingLeft: `${depth * 18}px`, marginBottom: '0.35rem' }}>
-          <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem', cursor: 'pointer' }}>
-            <input
-              type="checkbox"
-              checked={checked}
-              disabled={disabled}
-              onChange={() => toggleNode(node.id, true)}
-            />
-            <span>{node.name}</span>
-            <small style={{ opacity: 0.65 }}>{node.tag_id ? 'Role' : structureLevel(node)}</small>
-          </label>
-          {children.length > 0 && renderCheckTree(children, depth + 1)}
+        <div key={node.id} style={{ paddingLeft: `${depth * 20}px`, marginBottom: '0.35rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
+            <button
+              type="button"
+              className={`tree-expander ${hasChildren ? '' : 'tree-expander-empty'}`}
+              aria-label={`${isExpanded ? 'Collapse' : 'Expand'} ${node.name}`}
+              aria-expanded={hasChildren ? isExpanded : undefined}
+              disabled={!hasChildren}
+              onClick={() => hasChildren && setExpandedIds((current) => toggleSet(current, node.id))}
+            >
+              {hasChildren ? <DirectionalIcon direction={isExpanded ? 'down' : 'next'} /> : <span />}
+            </button>
+            <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem', cursor: 'pointer' }}>
+              <input
+                type="checkbox"
+                checked={checked}
+                disabled={disabled}
+                onChange={() => toggleNode(node.id, true)}
+              />
+              <span>{node.name}</span>
+              <small style={{ opacity: 0.65 }}>{node.tag_id ? 'Role' : structureLevel(node)}</small>
+            </label>
+          </div>
+          {hasChildren && isExpanded && renderCheckTree(children, depth + 1)}
         </div>
       )
     })
   }
 
   return (
-    <div className="schedule-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !disabled) onClose() }}>
+    <div
+      className="schedule-modal-backdrop"
+      role="presentation"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget && !disabled) onClose()
+      }}
+    >
       <div
         ref={dialogRef}
         tabIndex={-1}
@@ -966,7 +989,14 @@ function CopyStructureDialog({
         role="dialog"
         aria-modal="true"
         aria-labelledby="copy-structure-heading"
-        style={{ maxWidth: '560px', width: '100%' }}
+        style={{
+          maxWidth: '580px',
+          width: '100%',
+          height: '92vh',
+          maxHeight: '92vh',
+          display: 'flex',
+          flexDirection: 'column',
+        }}
       >
         <div className="event-editor-heading">
           <div>
@@ -986,6 +1016,7 @@ function CopyStructureDialog({
           onChange={(event) => {
             setSourceSectionId(event.target.value)
             setSelectedIds(new Set())
+            setExpandedIds(new Set())
           }}
         >
           {sourceSections.map((section) => (
@@ -993,7 +1024,7 @@ function CopyStructureDialog({
           ))}
         </select>
 
-        <div style={{ display: 'flex', gap: '0.5rem', margin: '0.75rem 0' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', margin: '0.75rem 0' }}>
           <button
             type="button"
             className="secondary-button"
@@ -1010,9 +1041,25 @@ function CopyStructureDialog({
           >
             Clear
           </button>
+          <button
+            type="button"
+            className="secondary-button"
+            disabled={disabled || expandableIds.size === 0}
+            onClick={() => setExpandedIds(new Set(expandableIds))}
+          >
+            Expand all
+          </button>
+          <button
+            type="button"
+            className="secondary-button"
+            disabled={disabled || expandedIds.size === 0}
+            onClick={() => setExpandedIds(new Set())}
+          >
+            Collapse all
+          </button>
         </div>
 
-        <div style={{ maxHeight: '300px', overflowY: 'auto', padding: '0.5rem 0' }}>
+        <div style={{ flex: '1 1 auto', minHeight: 0, overflowY: 'auto', padding: '0.5rem 0' }}>
           {roots.length === 0 ? (
             <p className="selected-day-empty">This source section has no items yet.</p>
           ) : (
