@@ -1210,6 +1210,31 @@ export async function createStructureSection(
   return data as StructureSection
 }
 
+export async function createStructureSectionWithCopy(
+  churchId: string,
+  input: {
+    name: string
+    use_for_scheduling?: boolean
+    sort_order?: number
+    source_section_id?: string | null
+    copy_members?: boolean
+  }
+): Promise<StructureSection> {
+  const cleanName = formatName(input.name)
+  if (!cleanName) throw new Error('Section name is required.')
+  const { data, error } = await client().rpc('create_structure_section_with_copy', {
+    p_church_id: churchId,
+    p_name: cleanName,
+    p_use_for_scheduling: input.use_for_scheduling ?? false,
+    p_sort_order: input.sort_order ?? 0,
+    p_source_section_id: input.source_section_id ?? null,
+    p_copy_members: input.copy_members ?? false,
+  })
+  if (error) throw error
+  if (!data) throw new Error('The section was created, but no section data was returned.')
+  return data as StructureSection
+}
+
 export async function updateStructureSection(
   churchId: string,
   sectionId: string,
